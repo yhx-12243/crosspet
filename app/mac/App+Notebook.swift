@@ -76,7 +76,7 @@ extension App {
         let v = WKWebView(frame: p.contentView!.bounds, configuration: config)
         v.setValue(false, forKey: "drawsBackground")
         v.autoresizingMask = [.width, .height]
-        v.loadFileURL(root.appendingPathComponent("web/notebook.html"), allowingReadAccessTo: root)
+        v.loadFileURL(root.appendingPathComponent("web/notebook.html").resolvingSymlinksInPath(), allowingReadAccessTo: commonRoot)
         p.contentView!.addSubview(v)
         notebookPanel = p
         notebookWeb = v

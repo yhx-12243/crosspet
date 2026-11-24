@@ -8,17 +8,16 @@ extension App {
     // 每 3 小时（和电脑醒来时）查一次 GitHub 上最新的 Release（只读公开的版本号，不发送任何数据）。
     // 自己 fork 的话改这里的仓库名。
     // 完整版本号（测试版带后缀，如 1.2.5-beta.1）存在自定义字段里；CFBundleShortVersionString 按苹果要求只放数字部分
-    var currentVersion: String {
-        (Bundle.main.object(forInfoDictionaryKey: "CrossPetVersion") ?? Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString")) as? String ?? "0"
-    }
+    var currentVersion: String { "1.4.1+1" }
 
     /// 语义化版本比较：先比 主.次.补丁；一样时正式版比测试版新（1.2.4 < 1.2.5-beta.1 < 1.2.5-beta.2 < 1.2.5）
     func isNewer(_ tag: String, than current: String) -> Bool {
-        func parse(_ v: String) -> (core: [Int], pre: [String]) {
+        func parse(_ v: String) -> (core: [Int], pre: [Substring]) {
             let s = v.trimmingCharacters(in: CharacterSet(charactersIn: "vV "))
-            let parts = s.split(separator: "-", maxSplits: 1).map(String.init)
+            let t = s.split(separator: "+", maxSplits: 1).first ?? s[...]
+            let parts = t.split(separator: "-", maxSplits: 1)
             let core = (parts.first ?? "").split(separator: ".").map { Int($0) ?? 0 }
-            let pre = parts.count > 1 ? parts[1].split(separator: ".").map(String.init) : []
+            let pre = parts.count > 1 ? parts[1].split(separator: ".") : []
             return (core, pre)
         }
         let a = parse(tag), b = parse(current)
@@ -107,13 +106,6 @@ extension App {
             }
     }
 
-    // 一键更新：在后台跑一遍官方安装命令（get.sh：下载最新的 macOS 安装包 → 替换 App → 按新版刷新已接入的 AI → 重新打开），
-    // 和用户自己在终端里运行那条命令完全一样，只是不再逐个问要接入哪些 AI。只在装在默认位置（应用程序文件夹）时提供
-    var canSelfUpdate: Bool {
-        let dir = Bundle.main.bundleURL.deletingLastPathComponent().standardizedFileURL.path
-        return dir == "/Applications" || dir == FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Applications").standardizedFileURL.path
-    }
-
     @objc func selfUpdate() {
         guard !updating, let r = latestRelease else { return }
         let alert = NSAlert()
@@ -173,41 +165,6 @@ extension App {
 
     @objc func openRelease() { if let url = latestRelease?.url { NSWorkspace.shared.open(url) } }
     @objc func manualCheck() { checkForUpdate(manual: true) }
-
-    /// 把 App 包里的 web/、钩子脚本和内置角色同步到运行目录。用户自己加的角色目录不动。
-    func syncBundledResources() {
-        let fm = FileManager.default
-        guard let res = Bundle.main.resourceURL else { return }
-        try? fm.createDirectory(at: charactersDir, withIntermediateDirectories: true)
-        func replace(_ name: String, in base: URL, from src: URL) {
-            let dst = base.appendingPathComponent(name)
-            try? fm.removeItem(at: dst)
-            try? fm.copyItem(at: src.appendingPathComponent(name), to: dst)
-        }
-        if fm.fileExists(atPath: res.appendingPathComponent("web").path) { replace("web", in: root, from: res) }
-        if fm.fileExists(atPath: res.appendingPathComponent("crosspet-hook.py").path) { replace("crosspet-hook.py", in: root, from: res) }
-        // 已经接入过的才更新，没接入的不碰
-        let cursorBridge = "crosspet-cursor-bridge.py"
-        let cursorSrc = res.appendingPathComponent("integrations/cursor")
-        if fm.fileExists(atPath: root.appendingPathComponent(cursorBridge).path),
-           fm.fileExists(atPath: cursorSrc.appendingPathComponent(cursorBridge).path) {
-            replace(cursorBridge, in: root, from: cursorSrc)
-        }
-        let mods = fm.homeDirectoryForCurrentUser.appendingPathComponent(".claude/mods/crosspet")
-        let modSrc = res.appendingPathComponent("integrations/claude-code/mod")
-        if fm.fileExists(atPath: mods.path), fm.fileExists(atPath: modSrc.path) {
-            try? fm.removeItem(at: mods); try? fm.copyItem(at: modSrc, to: mods)
-        }
-        let dsh = root.appendingPathComponent("dsh-plugin-crosspet")
-        let dshSrc = res.appendingPathComponent("integrations/deepseek/dsh-plugin-crosspet")
-        if fm.fileExists(atPath: dsh.path), fm.fileExists(atPath: dshSrc.path) {
-            try? fm.removeItem(at: dsh); try? fm.copyItem(at: dshSrc, to: dsh)
-        }
-        let bundled = res.appendingPathComponent("characters")
-        for dir in (try? fm.contentsOfDirectory(atPath: bundled.path)) ?? [] {
-            replace(dir, in: charactersDir, from: bundled)
-        }
-    }
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         if webView === settingsWeb {

@@ -102,7 +102,7 @@ extension App {
         guard healTimes.count < 6, pythonReady, integrateScript != nil else { return }
         runIntegrate(["heal"]) { [weak self] out, code in
             guard let self, code == 0 else { return }
-            let last = out.split(separator: "\n").last.map(String.init) ?? "[]"
+            let last = out.split(separator: "\n").last ?? "[]"
             let healed = (try? JSONSerialization.jsonObject(with: Data(last.utf8))) as? [String] ?? []
             guard !healed.isEmpty else { return }
             self.healTimes.append(Date())
@@ -115,7 +115,7 @@ extension App {
     func refreshIntegrated() {
         runIntegrate(["installed"]) { [weak self] out, code in
             guard let self else { return }
-            let last = out.split(separator: "\n").last.map(String.init) ?? "[]"
+            let last = out.split(separator: "\n").last ?? "[]"
             self.integrated = (try? JSONSerialization.jsonObject(with: Data(last.utf8))) as? [String] ?? []
             self.pushSettings()
         }
@@ -269,7 +269,6 @@ extension App {
             pushSettings()
         case "action":
             switch msg["name"] as? String {
-            case "update": selfUpdate()
             case "checkUpdate": checkForUpdate(manual: true)
             case "openCharacters": openCharacters()
             case "openCodexResets": NSWorkspace.shared.open(URL(string: "https://codex-resets.com")!)

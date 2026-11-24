@@ -3,6 +3,12 @@ import Cocoa
 import ServiceManagement
 import WebKit
 
+@_silgen_name("CGSMainConnectionID")
+private func CGSMainConnectionID() -> Int32
+
+@_silgen_name("CGSCopyManagedDisplaySpaces")
+private func CGSCopyManagedDisplaySpaces(_ cid: Int32) -> Unmanaged<CFArray>?
+
 extension App {
     // MARK: 点击穿透
     // 窗口比桌宠大（给动作、气泡留的空间）：鼠标不在桌宠本体、气泡、名牌、额度上时让窗口不接鼠标，点击落到后面的窗口
@@ -116,40 +122,17 @@ extension App {
     }
     func frontIsFullscreen() -> Bool {
         guard let app = NSWorkspace.shared.frontmostApplication, app.processIdentifier != ProcessInfo.processInfo.processIdentifier,
-              let screen = panel.screen ?? NSScreen.main, let primary = NSScreen.screens.first,
-              let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]]
+              let screen = panel.screen ?? NSScreen.main,
+              let displays = CGSCopyManagedDisplaySpaces(CGSMainConnectionID())?.takeRetainedValue() as? [[String: Any]],
+              let displayId = screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? CGDirectDisplayID,
+              let uuid_ = CFUUIDCreateString(nil, CGDisplayCreateUUIDFromDisplayID(displayId)?.takeRetainedValue())
         else { return false }
-        // NSScreen 是左下角原点，窗口列表是主屏左上角原点
-        let f = screen.frame
-        let t = CGRect(x: f.minX, y: primary.frame.maxY - f.maxY, width: f.width, height: f.height)
-        let near = { (a: CGFloat, b: CGFloat) in abs(a - b) < 2 }
-        func rect(_ w: [String: Any]) -> CGRect? {
-            guard let b = w[kCGWindowBounds as String] as? [String: CGFloat], let x = b["X"], let y = b["Y"], let wd = b["Width"], let h = b["Height"] else { return nil }
-            return CGRect(x: x, y: y, width: wd, height: h)
+        let uuid = uuid_ as String
+        let display = displays.first { d in
+            let u = d["Display Identifier"] as? String;
+            return u == uuid || u == "Main"
         }
-        let pid = { (w: [String: Any]) in w[kCGWindowOwnerPID as String] as? Int32 }
-        let layer = { (w: [String: Any]) in w[kCGWindowLayer as String] as? Int ?? -1 }
-        // 前台程序的普通窗口：左右铺满、底边到屏幕底。有刘海的屏幕全屏时顶上会让出刘海那一条（约 37 点）
-        let topSlack = max(screen.safeAreaInsets.top, 24) + 16   // 实测：刘海安全区 32，全屏窗口让出 37；后面还有一道确认，这里放宽
-        var exact = false, fills = false
-        for w in list where pid(w) == app.processIdentifier && layer(w) == 0 {
-            guard let r = rect(w), near(r.minX, t.minX), near(r.width, t.width), near(r.maxY, t.maxY) else { continue }
-            if near(r.minY, t.minY) { exact = true } else if r.minY - t.minY <= topSlack { fills = true }
-        }
-        if exact { return true }
-        guard fills else { return false }
-        // 顶上让出了刘海：再确认真的是全屏（不是 Dock 自动隐藏时的最大化窗口）——
-        // 全屏时前台程序在屏幕顶上有一条同宽的高层窗口（隐藏起来的标题栏），而平时铺满屏幕的程序坞窗口不在了
-        let strip = list.contains { w in
-            guard pid(w) == app.processIdentifier, layer(w) > 0, let r = rect(w) else { return false }
-            return near(r.minX, t.minX) && near(r.minY, t.minY) && near(r.width, t.width) && r.height <= 80
-        }
-        let dockPid = NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.dock").first?.processIdentifier
-        let dockOverlay = list.contains { w in
-            guard dockPid != nil, pid(w) == dockPid, let r = rect(w) else { return false }
-            return near(r.minX, t.minX) && near(r.minY, t.minY) && near(r.width, t.width) && near(r.height, t.height)
-        }
-        return strip || !dockOverlay
+        return ((display?["Current Space"] as? [String: Any])?["type"] as? Int) == 4
     }
 
 }

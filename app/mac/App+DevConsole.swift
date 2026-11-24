@@ -26,7 +26,7 @@ extension App {
         let v = WKWebView(frame: w.contentView!.bounds, configuration: config)
         v.autoresizingMask = [.width, .height]
         v.navigationDelegate = self
-        v.loadFileURL(root.appendingPathComponent("web/devconsole.html"), allowingReadAccessTo: root)
+        v.loadFileURL(root.appendingPathComponent("web/devconsole.html").resolvingSymlinksInPath(), allowingReadAccessTo: commonRoot)
         w.contentView!.addSubview(v)
         devWindow = w
         devWeb = v

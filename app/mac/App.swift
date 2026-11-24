@@ -18,7 +18,17 @@ final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate {
 
     let root = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
         .appendingPathComponent("CrossPet", isDirectory: true)
-    var charactersDir: URL { root.appendingPathComponent("characters") }
+    lazy var charactersDir: URL = root.appendingPathComponent("characters", isDirectory: true)
+    lazy var commonRoot: URL = {
+        let root1 = root.appendingPathComponent("web", isDirectory: true).resolvingSymlinksInPath()
+        let root2 = charactersDir.resolvingSymlinksInPath()
+        var lca: [String] = []
+        for (a, b) in zip(root1.pathComponents, root2.pathComponents) {
+            guard a == b else { break }
+            lca.append(a)
+        }
+        return URL(fileURLWithPath: NSString.path(withComponents: lca), isDirectory: true)
+    }()
 
     var characterIds: [String] = []           // 可切换的角色（不含彩蛋）
     var skinChoices: [String: [(id: String, name: String)]] = [:]   // 角色 → 可换的衣服（皮肤）
@@ -161,7 +171,6 @@ final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate {
     // MARK: 启动
 
     func applicationDidFinishLaunching(_ note: Notification) {
-        syncBundledResources()
         markLaunched()
         try? FileManager.default.createDirectory(at: eventsDir, withIntermediateDirectories: true)   // 钩子 / 插件的事件记录写在这里（见 App+Log）
         appLog("启动 \(currentVersion)，macOS \(ProcessInfo.processInfo.operatingSystemVersionString)")
@@ -190,7 +199,7 @@ final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate {
         web.autoresizingMask = [.width, .height]
         web.navigationDelegate = self
         web.pageZoom = petScale
-        web.loadFileURL(root.appendingPathComponent("web/index.html"), allowingReadAccessTo: root)
+        web.loadFileURL(root.appendingPathComponent("web/index.html").resolvingSymlinksInPath(), allowingReadAccessTo: commonRoot)
         container.addSubview(web)
 
         let drag = DragView(frame: container.bounds)

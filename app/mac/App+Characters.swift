@@ -28,7 +28,7 @@ extension App {
         displayNames = [:]
         let fm = FileManager.default
         let renamed = defaults.dictionary(forKey: "names") as? [String: String] ?? [:]
-        let dirs = ((try? fm.contentsOfDirectory(at: charactersDir, includingPropertiesForKeys: nil)) ?? [])
+        let dirs = ((try? fm.contentsOfDirectory(at: charactersDir.resolvingSymlinksInPath(), includingPropertiesForKeys: nil)) ?? [])
             .sorted(by: { $0.lastPathComponent < $1.lastPathComponent })
         // 立绘：<文件名去掉 -2、-3> 是姿态名，idle-blink 是眨眼帧（照着 idle 本身画的）
         func sprites(_ dir: URL) -> (poses: [String: [String]], blink: String?, blinkBase: String?) {

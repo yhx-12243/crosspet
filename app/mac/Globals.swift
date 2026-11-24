@@ -15,4 +15,4 @@ import ServiceManagement
 import WebKit
 
 let defaults = UserDefaults.standard
-let stateDir = URL(fileURLWithPath: "/tmp/crosspet", isDirectory: true)
+let stateDir = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".crosspet", isDirectory: true)

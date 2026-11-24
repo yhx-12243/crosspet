@@ -123,7 +123,7 @@ extension App {
         let v = WKWebView(frame: w.contentView!.bounds, configuration: config)
         v.autoresizingMask = [.width, .height]
         v.navigationDelegate = self
-        v.loadFileURL(root.appendingPathComponent("web/characters.html"), allowingReadAccessTo: root)
+        v.loadFileURL(root.appendingPathComponent("web/characters.html").resolvingSymlinksInPath(), allowingReadAccessTo: commonRoot)
         w.contentView!.addSubview(v)
         charactersWindow = w
         charactersWeb = v
@@ -165,7 +165,7 @@ extension App {
         let v = WKWebView(frame: w.contentView!.bounds, configuration: config)
         v.autoresizingMask = [.width, .height]
         v.navigationDelegate = self
-        v.loadFileURL(root.appendingPathComponent("web/settings.html"), allowingReadAccessTo: root)
+        v.loadFileURL(root.appendingPathComponent("web/settings.html").resolvingSymlinksInPath(), allowingReadAccessTo: commonRoot)
         w.contentView!.addSubview(v)
         settingsWindow = w
         settingsWeb = v
@@ -204,7 +204,6 @@ extension App {
             "updating": updating,
             "plugins": (try? JSONSerialization.jsonObject(with: Data(pluginStatus.utf8))) ?? [],
         ]
-        if let r = latestRelease, canSelfUpdate { state["update"] = r.tag }
         if let list = integrated, integrateScript != nil {
             state["integrations"] = Self.integrationTargets.map {
                 ["id": $0.id, "label": $0.label, "note": $0.note, "installed": list.contains($0.id),

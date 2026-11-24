@@ -77,7 +77,7 @@ final class Companion: NSObject, WKNavigationDelegate {
         web.autoresizingMask = [.width, .height]
         web.navigationDelegate = self
         web.pageZoom = app.petScale
-        web.loadFileURL(app.root.appendingPathComponent("web/index.html"), allowingReadAccessTo: app.root)
+        web.loadFileURL(app.root.appendingPathComponent("web/index.html").resolvingSymlinksInPath(), allowingReadAccessTo: app.commonRoot)
         container.addSubview(web)
 
         let drag = DragView(frame: container.bounds)

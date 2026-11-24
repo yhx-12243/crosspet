@@ -141,7 +141,7 @@ def character_for_model(model):
         return 'glm'
     if 'qwen' in m or 'dashscope' in m or 'bailian' in m or 'tongyi' in m or m == 'coder-model':
         return 'qwen'
-    if 'kimi' in m or 'moonshot' in m:
+    if 'kimi' in m or 'moonshot' in m or 'k3' in m:
         return 'kimi'
     if 'doubao' in m:
         return 'doubao'

@@ -8,17 +8,39 @@ import type { EngineInterface, Register } from 'claude-code'
 // - 等你回答：AskUserQuestion 提问、弹出授权框（Notification）
 // 状态目录和桌宠、其他接入一致：CROSSPET_STATE_DIR > Windows 的 %LOCALAPPDATA%\CrossPet\state > macOS 的 /tmp/crosspet。
 
-let dir: string | undefined
-async function stateDir($: EngineInterface): Promise<string> {
-  if (dir) return dir
-  const custom = await $.env.get('CROSSPET_STATE_DIR')
-  const local = await $.env.get('LOCALAPPDATA')  // 只有 Windows 有这个变量
-  dir = custom || (local ? `${local}\\CrossPet\\state` : '/tmp/crosspet')
-  return dir
+let home: string | undefined;
+async function getHome($: EngineInterface): Promise<string> {
+  return home ? home : (home = await $.env.get('HOME'))
 }
-async function write($: EngineInterface, file: string, data: unknown): Promise<void> {
-  await $.fs.write(`${await stateDir($)}/${file}`, JSON.stringify(data))
+
+async function relay($: EngineInterface, action: string, data: unknown): Promise<void> {
+  const socketPath = `${await getHome($)}/.server/backend.sock`
+  try {
+    await $.http.fetch(`http://backend/crosspet/${action}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json; charset=utf-8' },
+      body: JSON.stringify(data),
+      socketPath,
+    })
+  } catch {}
 }
+
+function dropSession($: EngineInterface, who: string, sid: string): Promise<void> {
+  return relay($, 'session/drop', { who, sid })
+}
+
+function write($: EngineInterface, file: string, data: unknown): Promise<void> {
+  return relay($, 'write', { file, data })
+}
+
+function writeLedger($: EngineInterface, ev: string, tool: string, sid: string, result: string, detail: string): Promise<void> {
+  return relay($, 'ledger', { name: 'claude-mod', ev, tool, sid, result, detail })
+}
+
+function updateSession($: EngineInterface, who: string, sid: string, state: State, client: string): Promise<void> {
+  return relay($, 'session/update', { who, sid, state, client })
+}
+
 const ID = 'claude'
 
 // 走别家的兼容接口（DeepSeek / 智谱……）时换成对应的角色演，认不出的还是 Claude。
@@ -39,7 +61,7 @@ function characterForModel(model: string): string | undefined {
   if (/glm|zhipu|chatglm|z\.ai|zai-/.test(m)) return 'glm'
   // 和 crosspet-hook.py 的 character_for_model 同一个顺序
   if (/qwen|dashscope|bailian|tongyi/.test(m)) return 'qwen'
-  if (/kimi|moonshot/.test(m)) return 'kimi'
+  if (/kimi|moonshot|k3/.test(m)) return 'kimi'
   if (m.includes('doubao')) return 'doubao'
   if (m.includes('grok')) return 'grok'
   if (m.includes('deepseek')) return 'deepseek'
@@ -51,8 +73,7 @@ function characterForModel(model: string): string | undefined {
 // 会话 id → 正在演的角色（还没看到模型时是 Claude）
 const actors = new Map<string, string>()
 async function charactersDir($: EngineInterface): Promise<string> {
-  const local = await $.env.get('LOCALAPPDATA')
-  return local ? `${local}\\CrossPet\\characters` : `${await $.env.get('HOME')}/Library/Application Support/CrossPet/characters`
+  return `${await getHome($)}/Library/Application Support/CrossPet/characters`
 }
 async function noteModel($: EngineInterface, model: string): Promise<void> {
   if (!model) return
@@ -67,38 +88,12 @@ async function noteModel($: EngineInterface, model: string): Promise<void> {
   // 桌宠切到 Claude 的 App 时按它换角色（和 DeepSeek Harness、WorkBuddy 的 <宿主>-host.json 一样）
   await write($, `${ID}-host.json`, { character: who, model, ts: Date.now() / 1000 })
 }
-async function dropSession($: EngineInterface, who: string, sid: string): Promise<void> {
-  try {
-    const file = `${await stateDir($)}/${who}-sessions.json`
-    const known = JSON.parse(await $.fs.read(file))
-    if (!(sid in known)) return
-    delete known[sid]
-    await $.fs.write(file, JSON.stringify(known))
-  } catch {}
-}
 
-// 事件记录（反馈「AI 干活时她没反应」用）：<数据目录>/events/claude-mod.jsonl，格式和 crosspet-hook.py 一样（见 docs/架构.md「记录」）。
-// 只记事件名、工具名、会话 id 的哈希、结果，不记内容；只留最近 200 行。events 文件夹由桌宠启动时建好
-function shortHash(s: string): string {
-  let h = 0x811c9dc5
-  for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 0x01000193) >>> 0 }
-  return h.toString(16).padStart(8, '0').slice(0, 6)
-}
 // 同一个进程里的写入排队（并行的工具调用会同时触发），免得两次整读整写互相覆盖、丢行。
 // 两个 Claude Code 进程同时写还可能丢一两行：引擎没有文件锁，这里接受（只是少几行记录，不会写坏格式以外的东西）
 let ledgerChain: Promise<void> = Promise.resolve()
 function ledger($: EngineInterface, ev: string, tool: string, sid: string, result: string, detail: string): void {
   ledgerChain = ledgerChain.then(() => writeLedger($, ev, tool, sid, result, detail))
-}
-async function writeLedger($: EngineInterface, ev: string, tool: string, sid: string, result: string, detail: string): Promise<void> {
-  try {
-    const file = `${(await charactersDir($)).replace(/[\\/]characters$/, '')}/events/claude-mod.jsonl`
-    let rows: string[] = []
-    try { rows = (await $.fs.read(file)).split('\n').filter(Boolean) } catch {}
-    rows.push(JSON.stringify({ t: Math.round(Date.now() / 10) / 100, ev, tool: tool.toLowerCase().slice(0, 60), sid: sid ? shortHash(sid) : '', turn: false, result, detail }))
-    if (rows.length > 240) rows = rows.slice(-200)
-    await $.fs.write(file, rows.join('\n') + '\n')
-  } catch {}   // 记录写不了不能影响 Claude
 }
 
 // 这条事件来自哪个客户端（多桌宠按「角色 + 客户端」各站一只），规则同 crosspet-hook.py 的 detect_client：
@@ -123,55 +118,11 @@ async function setState($: EngineInterface, state: State): Promise<void> {
   // 主文件已经写好了，这份写不了就算了，不能因为它让 Claude 的事件报错
   await write($, `${who}@${client}-state.json`, { ...state, client }).catch(() => {})
   ledger($, state.event, state.tool, sid, 'shown', `${who} ${state.pose}`)   // 不等它写完：记录不该拖慢状态更新
-  try {
-    const file = `${await stateDir($)}/${who}-sessions.json`
-    let known: Record<string, { pose: string; event: string; ts: number; client?: string }> = {}
-    try { known = JSON.parse(await $.fs.read(file)) } catch {}
-    known[sid] = { pose: state.pose, event: state.event, ts: state.ts, client }
-    const now = Date.now() / 1000
-    for (const k of Object.keys(known)) if (now - known[k].ts > 600) delete known[k]
-    await $.fs.write(file, JSON.stringify(known))
-  } catch {}
+  await updateSession($, who, sid, state, client)
 }
 const BIG_JOB_TOOLS = 8
 
-// 跟着 AI 出现：会话开始 / 发消息时看一眼，桌宠没开着就打开。用户从菜单手动退出过（user-quit）就先不管，
-// 直到 Claude 关掉重开或重启电脑（Claude 是在退出之后才打开的，记号就作废）；在设置里关了（ai-autostart-off）就不管。
-// 不等它跑完，失败也不影响 Claude；一分钟内最多看一次
-let lastEnsure = 0
-// Claude 程序是什么时候打开的（毫秒）：顺着父进程往上找到 launchd 下面那一层。sh 的 $PPID 就是这个引擎进程
-async function appStartedAt($: EngineInterface): Promise<number> {
-  const { stdout } = await $.process.run(['/bin/sh', '-c', 'echo $PPID; /bin/ps -A -o pid=,ppid=,etime='])
-  const [first, ...lines] = stdout.trim().split('\n')
-  const procs = new Map<number, [number, number]>()
-  for (const line of lines) {
-    const [pid, ppid, etime] = line.trim().split(/\s+/)
-    if (!etime) continue
-    const [days, clock] = etime.includes('-') ? etime.split('-') : ['0', etime]
-    const secs = clock.split(':').reduce((a, b) => a * 60 + Number(b), 0) + Number(days) * 86400
-    procs.set(Number(pid), [Number(ppid), secs])
-  }
-  let pid = Number(first)
-  while (procs.has(pid) && procs.get(pid)![0] > 1 && procs.has(procs.get(pid)![0])) pid = procs.get(pid)![0]
-  return procs.has(pid) ? Date.now() - procs.get(pid)![1] * 1000 : 0
-}
 async function ensurePet($: EngineInterface): Promise<void> {
-  if (Date.now() - lastEnsure < 60_000) return
-  lastEnsure = Date.now()
-  const local = await $.env.get('LOCALAPPDATA')
-  if (local) {  // Windows：交给随包 Python 跑钩子脚本的 --ensure（查单实例互斥量、用独立进程打开）
-    await $.process.run([`${local}\\Programs\\CrossPet\\python\\python.exe`, `${local}\\CrossPet\\crosspet-hook.py`, '--ensure'], { timeoutMs: 10_000 })
-    return
-  }
-  // macOS：不用 Python（没装开发者工具的 Mac 上调 python3 会弹安装框）
-  const data = `${await $.env.get('HOME')}/Library/Application Support/CrossPet`
-  if (await $.fs.exists(`${data}/ai-autostart-off`)) return
-  if (await $.fs.exists(`${data}/user-quit`) && await appStartedAt($) <= (await $.fs.stat(`${data}/user-quit`)).mtimeMs) return
-  try {
-    const pid = (await $.fs.read(`${await stateDir($)}/pet.pid`)).trim()
-    if (/^\d+$/.test(pid) && (await $.process.run(['/bin/kill', '-0', pid])).exitCode === 0) return  // 在跑
-  } catch {}
-  await $.process.run(['/usr/bin/open', '-g', '-b', 'io.github.crosspet'], { timeoutMs: 10_000 })  // -g：后台打开，不抢焦点
 }
 
 type Limit = { kind: string; percentUsed: number; resetsAt?: string }
@@ -188,7 +139,7 @@ function poseForTool(tool: string): string {
 }
 
 // 各窗口显示「剩余」百分比，只给剩得最少的那个标重置时间
-export function quotaOf(limits: Limit[]) {
+function quotaOf(limits: Limit[]) {
   const shown = limits.filter(l => l.kind === 'five_hour' || l.kind === 'seven_day' || l.kind === 'spend_limit')
   if (shown.length === 0) return null
   const top = shown.reduce((a, b) => (b.percentUsed > a.percentUsed ? b : a))

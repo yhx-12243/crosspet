@@ -15,11 +15,14 @@
 不影响 AI 本身的行为：一般不向 stdout 输出；Antigravity 要求回一个 JSON，就回空的 {}。
 用 /tmp 是因为有的 AI（比如 DeepSeek Harness）的钩子跑在沙箱里，只允许写 /tmp。
 """
-import hashlib
 import base64
+import functools
+import hashlib
+import http.client
 import json
 import os
-import re
+import select
+import socket
 import sys
 import time
 from pathlib import Path
@@ -27,10 +30,9 @@ from pathlib import Path
 BIG_JOB_TOOLS = 8  # 一轮里用了这么多次工具，结束时「得意」一下
 
 character = sys.argv[1] if len(sys.argv) > 1 else "claude"
-default_data = Path(os.environ.get("CROSSPET_DATA_DIR") or str(Path(os.environ.get("LOCALAPPDATA", str(Path.home() / "AppData/Local"))) / "CrossPet"))
+default_data = os.environ.get("CROSSPET_DATA_DIR")
 # 桌宠的数据目录（角色、退出记号）：设了 CROSSPET_DATA_DIR 就用它（测试也靠它），没设时 Windows 在 %LOCALAPPDATA%\CrossPet，macOS 在 Application Support
-app_data = default_data if (os.name == "nt" or os.environ.get("CROSSPET_DATA_DIR")) else Path.home() / "Library/Application Support/CrossPet"
-state_dir = Path(os.environ.get("CROSSPET_STATE_DIR") or (str(default_data / "state") if os.name == "nt" else "/tmp/crosspet"))
+app_data = Path.home() / "Library/Application Support/CrossPet" if default_data is None else Path(default_data)
 
 # ---- 事件记录（反馈「AI 干活时她没反应」用）：数据目录 events/<接入名>.jsonl，每条事件一行，记处理结果 ----
 # 只记事件名、工具名、会话 id 的哈希前 6 位、有没有轮次号、结果（shown 演了 / dropped 被哪条规则丢了 / error 出错）。
@@ -38,6 +40,24 @@ state_dir = Path(os.environ.get("CROSSPET_STATE_DIR") or (str(default_data / "st
 # 格式和 DeepSeek Harness 插件、Claude Code mod 写的一样，见 docs/架构.md「记录」
 LEDGER_KEEP, LEDGER_MAX = 200, 240
 ledger_info = {"ev": "", "tool": "", "sid": "", "turn": False}
+
+
+@functools.cache
+def get_socket():
+    path = Path.home() / ".server" / "backend.sock"
+    sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    sock.connect(str(path))
+    return sock
+
+
+def relay(action: str, data: object):
+    try:
+        conn = http.client.HTTPConnection("localhost", timeout=0.5)
+        conn.sock = get_socket()
+        conn.request("POST", f"/crosspet/{action}", body=json.dumps(data), headers={"Content-Type": "application/json; charset=utf-8"})
+        return json.load(conn.getresponse())
+    except:
+        pass
 
 
 def integration_name(argv) -> str:
@@ -61,61 +81,13 @@ def detect_client(host: str) -> str:
     return integration_name([sys.argv[0], host, *sys.argv[2:]])
 
 
-def _lock(f, timeout: float = .15) -> None:
-    """排队写共享文件。等不到就抛 TimeoutError，调用的地方跳过这次记录：观察者不能拖住 AI。
-    Windows 上以前用 LK_LOCK，每次重试隔 1 秒、最多 10 秒，超过 Claude 给钩子的 5 秒（#45 @Ink-Stained-Clouds）"""
-    deadline = time.monotonic() + timeout
-    while True:
-        try:
-            f.seek(0)
-            if os.name == "nt":
-                import msvcrt
-                msvcrt.locking(f.fileno(), msvcrt.LK_NBLCK, 1)
-            else:
-                import fcntl
-                fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
-            return
-        except OSError:
-            if time.monotonic() >= deadline:
-                raise TimeoutError("observer lock busy")
-            time.sleep(.005)
-
-
 def ledger(result: str, detail: str) -> None:
-    # TRAE 的钩子默认跑在它的沙箱里，只许写 /tmp：碰一下数据目录（哪怕只是打开锁文件）就被拦，
-    # 整个钩子以退出码 1 结束、在 TRAE 里记成出错（2026-11-22 实测）。状态文件在 /tmp 不受影响，这份记录就不写了
-    if os.environ.get("TRAE_SANDBOX_SBOX_ID"):
-        return
-    try:
-        d = app_data / "events"
-        d.mkdir(parents=True, exist_ok=True)
-        stem = integration_name(sys.argv)
-        path = d / f"{stem}.jsonl"
-        line = json.dumps({"t": round(time.time(), 2), **ledger_info, "result": result, "detail": detail}, ensure_ascii=False)
-        with open(d / f".{stem}.lock", "a+") as lock:   # 好几个钩子进程可能同时写：排队
-            _lock(lock)
-            with open(path, "a", encoding="utf-8") as f:
-                f.write(line + "\n")
-            rows = path.read_text(encoding="utf-8").splitlines()
-            if len(rows) > LEDGER_MAX:
-                tmp = d / f".{stem}.{os.getpid()}.tmp"
-                tmp.write_text("\n".join(rows[-LEDGER_KEEP:]) + "\n", encoding="utf-8")
-                tmp.replace(path)
-            if os.name == "nt":
-                try:
-                    import msvcrt
-                    lock.seek(0)
-                    msvcrt.locking(lock.fileno(), msvcrt.LK_UNLCK, 1)
-                except Exception:
-                    pass
-    except Exception:
-        pass   # 记录写不了不能影响钩子本身
-
-# 跟着 AI 出现：开始干活（会话开始 / 发消息 / 调模型）时桌宠没开着就把它打开。
-# 用户从菜单手动退出过（user-quit）就先不管，直到这个 AI 程序关掉重开、或者重启电脑：
-# 看 AI 程序（钩子往上找到的顶层进程）是在退出之后才打开的，记号就作废。设置里关掉了（ai-autostart-off）就不管。
-# 也可以单独调用：crosspet-hook.py --ensure（不读事件、不写状态，只确保桌宠在跑；Windows 上 Claude Code 的 mod 用它）
-LAUNCH_EVENTS = ("SessionStart", "UserPromptSubmit", "BeforeAgent", "PreInvocation")
+    relay("ledger", {
+        "name": integration_name(sys.argv),
+        **ledger_info,
+        "result": result,
+        "detail": detail,
+    })
 
 
 def app_started_at():
@@ -123,66 +95,6 @@ def app_started_at():
     （macOS：launchd；Windows：系统目录里的程序，比如 explorer、svchost，或者虚拟机工具的常驻进程）。
     中间的命令行外壳（cmd、PowerShell）会跳过去。终端里跑的命令行工具找到的是终端程序。返回 (时间, 程序名)"""
     now = time.time()
-    if os.name == "nt":
-        import ctypes
-        from ctypes import wintypes
-        k32 = ctypes.windll.kernel32
-        k32.CreateToolhelp32Snapshot.restype = wintypes.HANDLE
-        k32.OpenProcess.restype = wintypes.HANDLE
-
-        class Entry(ctypes.Structure):
-            _fields_ = [("dwSize", wintypes.DWORD), ("cntUsage", wintypes.DWORD), ("th32ProcessID", wintypes.DWORD),
-                        ("th32DefaultHeapID", ctypes.c_size_t), ("th32ModuleID", wintypes.DWORD), ("cntThreads", wintypes.DWORD),
-                        ("th32ParentProcessID", wintypes.DWORD), ("pcPriClassBase", ctypes.c_long), ("dwFlags", wintypes.DWORD),
-                        ("szExeFile", ctypes.c_wchar * 260)]
-        procs = {}
-        snap = k32.CreateToolhelp32Snapshot(2, 0)  # TH32CS_SNAPPROCESS
-        entry = Entry()
-        entry.dwSize = ctypes.sizeof(Entry)
-        ok = k32.Process32FirstW(wintypes.HANDLE(snap), ctypes.byref(entry))
-        while ok:
-            procs[entry.th32ProcessID] = entry.th32ParentProcessID
-            ok = k32.Process32NextW(wintypes.HANDLE(snap), ctypes.byref(entry))
-        k32.CloseHandle(wintypes.HANDLE(snap))
-
-        def info(pid: int):
-            """(打开时间, 程序完整路径)；打不开（权限不够、已经退出）返回 (0, "")"""
-            h = k32.OpenProcess(0x1000, False, pid)  # PROCESS_QUERY_LIMITED_INFORMATION
-            if not h:
-                return 0, ""
-            h = wintypes.HANDLE(h)
-            times = [wintypes.FILETIME() for _ in range(4)]
-            path = ctypes.create_unicode_buffer(1024)
-            size = wintypes.DWORD(1024)
-            try:
-                if not k32.GetProcessTimes(h, *[ctypes.byref(t) for t in times]):
-                    return 0, ""
-                k32.QueryFullProcessImageNameW(h, 0, path, ctypes.byref(size))
-            finally:
-                k32.CloseHandle(h)
-            ft = (times[0].dwHighDateTime << 32) | times[0].dwLowDateTime
-            return ft / 1e7 - 11644473600, path.value  # 1601 年起的 100 纳秒 → Unix 秒
-
-        windows = os.environ.get("SystemRoot", r"C:\Windows").lower().rstrip("\\") + "\\"
-        shells = ("cmd.exe", "powershell.exe", "pwsh.exe", "conhost.exe", "bash.exe", "sh.exe", "wsl.exe")
-        tools = ("\\parallels\\", "\\vmware\\", "\\oracle\\virtualbox")
-
-        def system(path: str) -> bool:
-            p = path.lower()
-            name = p.rsplit("\\", 1)[-1]
-            return not p or (p.startswith(windows) and name not in shells) or any(t in p for t in tools)
-
-        pid = os.getpid()
-        start, path = info(pid)
-        while pid in procs:
-            parent = procs[pid]
-            if parent not in procs:
-                break
-            parent_start, parent_path = info(parent)
-            if system(parent_path) or not parent_start or parent_start > start:  # 后者：进程号被重用了，真正的父进程早没了
-                break
-            pid, start, path = parent, parent_start, parent_path
-        return start, path.rsplit("\\", 1)[-1]
     import subprocess
     out = subprocess.run(["/bin/ps", "-A", "-o", "pid=,ppid=,etime=,comm="], capture_output=True, text=True, timeout=5).stdout
     procs = {}
@@ -203,77 +115,6 @@ def app_started_at():
     return now - procs[pid][1], (name.split(".app/")[0].rsplit("/", 1)[-1] if ".app/" in name else name.rsplit("/", 1)[-1])
 
 
-def ensure_pet() -> str:
-    """返回这次的结果（写进 <状态目录>/autostart.txt，排查「为什么没出来」用）"""
-    data = app_data
-    quit_flag = data / "user-quit"
-    if quit_flag.exists():
-        quit_at = quit_flag.stat().st_mtime
-        try:
-            started, app = app_started_at()
-            note = f"（{app or '没找到 AI 程序'} 打开于 {time.strftime('%H:%M:%S', time.localtime(started))}，退出于 {time.strftime('%H:%M:%S', time.localtime(quit_at))}）"
-        except Exception as e:
-            started, note = 0, f"（查 AI 启动时间出错 {e!r}）"
-        if started <= quit_at:
-            return "不打开：从菜单手动退出过，这个 AI 是在那之前就开着的" + note
-        fresh_note = "手动退出后重新打开过 AI" + note + "，"
-    else:
-        fresh_note = ""
-    if (data / "ai-autostart-off").exists():
-        return "不打开：设置里关掉了「AI 开始工作时自动出现」"
-    import subprocess
-    quiet = dict(stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, close_fds=True)
-    if os.name == "nt":
-        import ctypes
-        kernel32 = ctypes.windll.kernel32
-        # 桌宠在跑时握着这个互斥量（单实例）；能打开就是在跑
-        handle = kernel32.OpenMutexW(0x00100000, False, "Local\\CrossPet-" + os.environ.get("USERNAME", ""))
-        if handle:
-            kernel32.CloseHandle(handle)
-            return "已经在跑"
-        exe = Path(os.environ.get("LOCALAPPDATA", str(Path.home() / "AppData/Local"))) / "Programs/CrossPet/CrossPet.exe"
-        if not exe.exists():
-            return f"不打开：没找到 {exe}"
-        # 一律交给已经在跑的资源管理器去打开（和从开始菜单打开一样），不由钩子直接启动：
-        # - 商店装的 AI（Windows 版 ChatGPT / Codex 是打包应用）直接启动的子程序会带着它的沙箱身份，
-        #   桌宠往 %LOCALAPPDATA%\CrossPet 写的好感度、小本子等被系统悄悄转进那个应用的私有目录；
-        #   下次从开始菜单打开读的是真目录，看着像清零了，两份还各涨各的（用户反馈，1.3.10）
-        # - 有的 AI（WorkBuddy）把钩子放进不许脱离的作业对象，一轮结束就把里面的进程全关掉，直接打开的桌宠会跟着闪退
-        detached = 0x00000008 | 0x00000200  # DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP
-        explorer = Path(os.environ.get("SystemRoot", r"C:\Windows")) / "explorer.exe"
-        subprocess.Popen([str(explorer), str(exe)], creationflags=detached, **quiet)
-        return fresh_note + "已打开（由资源管理器打开）"
-    else:
-        try:
-            os.kill(int((state_dir / "pet.pid").read_text().strip()), 0)
-            return "已经在跑"
-        except PermissionError:
-            return "已经在跑"
-        except Exception:
-            pass
-        # -g：在后台打开，不抢你正在用的窗口的焦点
-        subprocess.Popen(["/usr/bin/open", "-g", "-b", "io.github.crosspet"], start_new_session=True, **quiet)
-        return fresh_note + "已打开"
-
-
-def ensure_pet_logged(source: str) -> None:
-    try:
-        result = ensure_pet()
-    except Exception as e:
-        result = f"出错：{e!r}"
-    try:
-        state_dir.mkdir(parents=True, exist_ok=True)
-        # Windows 上带 BOM：系统自带的 PowerShell 5 没有 BOM 就按 GBK 读，中文会乱码
-        (state_dir / "autostart.txt").write_text(f"{time.strftime('%Y-%m-%d %H:%M:%S')} {source}：{result}\n",
-                                                 encoding="utf-8-sig" if os.name == "nt" else "utf-8")
-    except Exception:
-        pass
-
-
-if character == "--ensure":
-    ensure_pet_logged("--ensure")
-    sys.exit(0)
-
 IDLE_SECONDS = 1.5      # 这么久没有新数据进来就不等了（宿主都是一口气写完的）
 MAX_SECONDS = 15        # 最多读这么久
 MAX_BYTES = 64 << 20    # 最多读这么多（Claude Code 的 PostToolUse 带着工具输出，可能有好几 MB）
@@ -281,29 +122,6 @@ MAX_BYTES = 64 << 20    # 最多读这么多（Claude Code 的 PostToolUse 带�
 
 def read_chunk(fd: int, timeout: float):
     """读一块：有数据返回 bytes，输入关了返回 b""，等了 timeout 还没数据返回 None"""
-    if os.name == "nt":
-        # Windows 的管道不能 select：先看管道里有没有数据（PeekNamedPipe），有了再读，读就不会卡住
-        import ctypes
-        import msvcrt
-        from ctypes import wintypes
-        try:
-            handle = msvcrt.get_osfhandle(fd)
-        except OSError:
-            return b""
-        k32 = ctypes.WinDLL("kernel32", use_last_error=True)
-        avail = wintypes.DWORD()
-        end = time.monotonic() + timeout
-        while True:
-            if not k32.PeekNamedPipe(wintypes.HANDLE(handle), None, 0, None, ctypes.byref(avail), None):
-                if ctypes.get_last_error() == 109:   # ERROR_BROKEN_PIPE：写的那头关了
-                    return b""
-                return os.read(fd, 1 << 16)       # 不是管道（重定向的文件）：直接读，读到头就是 EOF
-            if avail.value:
-                return os.read(fd, min(avail.value, 1 << 16))
-            if time.monotonic() >= end:
-                return None
-            time.sleep(0.01)
-    import select
     ready, _, _ = select.select([fd], [], [], timeout)
     return os.read(fd, 1 << 16) if ready else None
 
@@ -341,7 +159,7 @@ try:
     # CC GUI SDK 的命令执行不提供 stdin；参数中只传白名单元数据，不传对话或工具参数。
     event = json.loads(base64.b64decode(sys.argv[3], validate=True).decode("utf-8")) \
         if len(sys.argv) == 4 and sys.argv[2] == "--event-base64" else read_event()
-except Exception:
+except:
     event = None
 if not isinstance(event, dict):
     ledger("dropped", "bad-json")
@@ -471,95 +289,22 @@ client = detect_client(source_host)
 ledger_info["client"] = client   # 上面 Grok 可能把宿主换掉了，以这里为准
 
 
-# 从门禁到状态、模型路由、会话卡片写完共用一把宿主锁。只锁 turn_gate 会留下
-# 「工具已获准 → Stop 写完 → 旧工具才替换状态」的窗口。写完会话再关句柄；异常退出也会释放。
-def event_lock(owner: str):
-    state_dir.mkdir(parents=True, exist_ok=True)
-    lock = open(state_dir / f".{owner}-events.lock", "a+b")
-    try:
-        deadline = time.monotonic() + .75
-        while True:
-            try:
-                lock.seek(0)
-                if os.name == "nt":
-                    import msvcrt
-                    msvcrt.locking(lock.fileno(), msvcrt.LK_NBLCK, 1)
-                else:
-                    import fcntl
-                    fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-                break
-            except OSError:
-                if time.monotonic() >= deadline:
-                    raise TimeoutError("observer event lock busy")
-                time.sleep(.005)
-        return lock
-    except BaseException:
-        lock.close()
-        raise
-
-
-try:
-    _event_lock = event_lock(source_host)
-except OSError:
-    # 观察者写不了状态时安静退出，不绕过锁写共享文件，也不影响 AI。
-    ledger("dropped", "event-lock-busy")
-    if arg_event:
-        print("{}")
-    sys.exit(0)
-
-
 # ---- 按轮次丢掉迟到的事件（Codex：事件带 turn_id；PR #26 @KQYaili 报的）----
 # 沿用上游的会话 + 轮次账本。子任务另记首次看到时所属的主轮次，换轮后不重新归属。
 TURN_END = ("Stop", "StopFailure", "StopCancelled", "Interrupt", "SessionEnd")
 TURN_KEEP = 24 * 3600
 
 
-def turn_gate(owner: str, sid: str, tid: str, name: str, child: bool) -> tuple:
+def turn_gate(owner: str, sid: str, tid: str, name: str, child: bool) -> tuple | None:
     """返回 (这条事件要不要演, 工具计数所属的主轮次)。调用者持有整条事件的锁。"""
-    path = state_dir / f"{owner}-turns.json"
-    try:
-        book = json.loads(path.read_text(encoding="utf-8-sig"))
-        if not isinstance(book, dict):
-            book = {}
-    except Exception:
-        book = {}
-    now = time.time()
-    book = {k: v for k, v in book.items() if isinstance(v, dict) and now - float(v.get("ts", 0)) < TURN_KEEP}
-    rec = book.get(sid) or {"turn": "", "done": False, "finished": []}
-    finished = rec.get("finished") or []
-    children = rec.get("children")
-    children = children if isinstance(children, dict) else {}
-    if child:
-        key = json.dumps([str(event.get("agent_id")), tid])
-        binding = children.get(key)
-        binding = binding if isinstance(binding, dict) else {}
-        explicit_parent = str(event.get("parent_turn_id") or event.get("root_turn_id") or "")
-        parent = str(binding.get("turn") or explicit_parent or rec.get("turn") or "")
-        allow = not rec.get("done") and not binding.get("done") and parent == rec.get("turn", "")
-        if explicit_parent and explicit_parent != rec.get("turn"):
-            allow = False
-        children[key] = {"turn": parent, "done": bool(binding.get("done") or name in TURN_END or name == "SubagentStop")}
-    elif tid in finished:
-        allow = False
-    else:
-        allow = True
-        # compact / resume 的 SessionStart 不是新轮次，不能退休正在工作的主轮次。
-        metadata = name == "SessionStart" and str(event.get("source", "")).lower() in ("compact", "resume")
-        if tid != rec.get("turn") and not metadata:
-            if rec.get("turn") and rec["turn"] not in finished:
-                finished = (finished + [rec["turn"]])[-128:]
-            rec = {"turn": tid, "done": False, "finished": finished}
-        ends = name in TURN_END or (name == "PostCompact" and str(event.get("trigger", "")).lower() == "manual")
-        if ends:
-            rec["done"] = True
-            rec["finished"] = (finished + [tid])[-128:]
-    rec["children"] = dict(list(children.items())[-128:])
-    rec["ts"] = now
-    book[sid] = rec
-    tmp = state_dir / f".{owner}-turns.{os.getpid()}.json"
-    tmp.write_text(json.dumps(book))
-    tmp.replace(path)
-    return allow, str(rec.get("turn") or tid)
+    return relay("turn", {
+        "owner": owner,
+        "sid": sid,
+        "tid": tid,
+        "name": name,
+        "child": child,
+        "event": event,
+    })
 
 
 turn_id = str(event.get("turn_id") or "")
@@ -569,7 +314,7 @@ if turn_id and turn_sid:
     is_child = bool(event.get("agent_id"))
     try:
         allowed, effective_turn = turn_gate(source_host, turn_sid, turn_id, name, is_child)
-    except Exception:
+    except:
         # 记账失败不能让旧事件绕过门禁去改模型路由或可见状态；下一条消息再试。
         allowed = False
     if not allowed:
@@ -586,12 +331,12 @@ if turn_id and turn_sid:
 
 # 心跳：「最近一次收到这个 AI 的消息」，桌宠记下来，设置里能看出「接上了但从没收到过消息」，反馈里也带着。
 # 文件名按接入的是哪个 AI 分（Antigravity 和 Gemini CLI 都用 gemini 角色，Antigravity 多带一个事件名参数）
-try:
-    seen_key = "antigravity" if character == "gemini" and len(sys.argv) > 2 else character
-    state_dir.mkdir(parents=True, exist_ok=True)
-    (state_dir / f"seen-{seen_key}").write_text(str(int(time.time())))
-except Exception:
-    pass
+seen_key = "antigravity" if character == "gemini" and len(sys.argv) > 2 else character
+relay("write", {
+    "file": f"seen-{seen_key}",
+    "data": str(int(time.time())),
+})
+
 
 # 多模型宿主（WorkBuddy、ZCode、Hermes Agent、Qwen Code、Kimi Code、OpenCode）：事件里带当前模型名就按它选角色；认不出的模型（混元、Kimi、GLM……）
 # 写给「当前角色」（current），桌宠用正在显示的角色演，不换人。当前角色另外记在 <宿主>-host.json，
@@ -602,6 +347,12 @@ MULTI_MODEL_HOSTS = ("workbuddy", "zcode", "hermes", "qwen", "kimi", "opencode",
 # TRAE 的钩子事件里一直没有模型名（2026-11 TRAE CN 3.4 实测），只能按默认：字节自家的豆包
 HOST_DEFAULT_MODEL = {"zcode": "glm", "qwen": "qwen", "kimi": "kimi", "trae": "doubao"}
 characters_dir = app_data / "characters"
+# 自己就有角色、但也能接别家接口的：Claude Code（ANTHROPIC_BASE_URL + 别家模型名）、Codex（换了 model_provider）。
+# 按模型换成对应的角色，认不出的模型还是由自己来演。Codex 每条事件都带模型名；Claude Code 只在会话开始时给，
+# 另外看环境变量里的模型名和接口地址
+SELF_HOSTS = ("claude", "gpt")
+# 宿主名同时也是角色名的：它们的 <名字>-sessions.json 被多会话状态占用，记模型要另开一个文件（见 remember_session_model）
+NAMED_HOSTS = SELF_HOSTS + ("qwen", "kimi")
 
 
 def character_for_model(model: str):
@@ -611,7 +362,7 @@ def character_for_model(model: str):
     # coder-model：Qwen Code 用千问账号登录时报的模型别名（实为 Qwen 3.7 Max）
     if "qwen" in m or "dashscope" in m or "bailian" in m or "tongyi" in m or m == "coder-model":
         return "qwen"
-    if "kimi" in m or "moonshot" in m:
+    if "kimi" in m or "moonshot" in m or "k3" in m:
         return "kimi"
     if "doubao" in m:   # 火山方舟的 doubao-seed-…、doubao-1.5-pro-…
         return "doubao"
@@ -630,43 +381,14 @@ def character_for_model(model: str):
 
 def remember_session_model(host: str, fallback: str = "") -> str:
     """有的宿主只在会话开始时给模型名：记下来（按会话 id），之后的事件查它"""
-    sid = str(event.get("session_id") or event.get("sessionId") or "")
-    # 宿主名本身就是角色名时（claude / gpt / qwen），<名字>-sessions.json 已经被多会话状态占用了（见 update_sessions），
-    # 模型得另记一个文件：不然记模型会把会话状态当模型名读回来（character_for_model 收到 dict 直接崩）
-    path = state_dir / (f"{host}-models.json" if host in NAMED_HOSTS else f"{host}-sessions.json")
-    model = str(event.get("model") or "")
-    if model and sid:
-        try:
-            state_dir.mkdir(parents=True, exist_ok=True)
-            # 同一宿主的几个会话会同时启动：锁住「读旧表 → 加新项 → 替换」整段。
-            # 临时文件也按目标文件命名，不能与 update_sessions 的 .qwen-sessions.json 抢同一路径。
-            with open(state_dir / f".{host}-models.lock", "a+b") as lock:
-                _lock(lock)
-                try:
-                    try:
-                        known = json.loads(path.read_text())
-                    except Exception:
-                        known = {}
-                    if not isinstance(known, dict):
-                        known = {}
-                    known[sid] = model
-                    known = dict(list(known.items())[-50:])  # 只留最近的会话
-                    tmp = state_dir / f".{path.stem}.{os.getpid()}.json"
-                    tmp.write_text(json.dumps(known))
-                    tmp.replace(path)
-                finally:
-                    if os.name == "nt":
-                        lock.seek(0)
-                        msvcrt.locking(lock.fileno(), msvcrt.LK_UNLCK, 1)
-        except Exception:
-            pass
-    try:
-        known = json.loads(path.read_text())
-    except Exception:
-        known = {}
-    saved = known.get(sid, "") if isinstance(known, dict) else ""
-    if not isinstance(saved, str):
-        saved = ""
+    sid = event.get("session_id", event.get("sessionId"))
+    model = event.get("model")
+    data = {"host": host}
+    if sid is not None:
+        data["sid"] = sid
+    if model is not None:
+        data["model"] = model
+    saved = relay("remember", data)
     return model or saved or fallback or HOST_DEFAULT_MODEL.get(host, "")
 
 
@@ -690,12 +412,6 @@ def installed(c) -> bool:
         any((characters_dir / c / f"idle.{ext}").exists() for ext in ("webp", "png"))
 
 
-# 自己就有角色、但也能接别家接口的：Claude Code（ANTHROPIC_BASE_URL + 别家模型名）、Codex（换了 model_provider）。
-# 按模型换成对应的角色，认不出的模型还是由自己来演。Codex 每条事件都带模型名；Claude Code 只在会话开始时给，
-# 另外看环境变量里的模型名和接口地址
-SELF_HOSTS = ("claude", "gpt")
-# 宿主名同时也是角色名的：它们的 <名字>-sessions.json 被多会话状态占用，记模型要另开一个文件（见 remember_session_model）
-NAMED_HOSTS = SELF_HOSTS + ("qwen", "kimi")
 if character in SELF_HOSTS:
     host = character
     # 先看事件里的模型名（Claude Code 会话开始时给的、Codex 每条都给的，是实际要用的那个）；
@@ -708,13 +424,10 @@ if character in SELF_HOSTS:
         mapped = host
     character = mapped
     event["model"] = model
-    try:
-        state_dir.mkdir(parents=True, exist_ok=True)
-        hp = state_dir / f".{host}-host.json"
-        hp.write_text(json.dumps({"character": mapped, "model": model, "ts": time.time()}))
-        hp.replace(state_dir / f"{host}-host.json")
-    except Exception:
-        pass
+    relay("write", {
+        "file": f"{host}-host.json",
+        "data": {"character": mapped, "model": model, "ts": time.time()},
+    })
 
 if character in MULTI_MODEL_HOSTS:
     host = character
@@ -726,13 +439,10 @@ if character in MULTI_MODEL_HOSTS:
     character = mapped or "current"
     event["model"] = model
     if model:
-        try:
-            state_dir.mkdir(parents=True, exist_ok=True)
-            hp = state_dir / f".{host}-host.json"
-            hp.write_text(json.dumps({"character": mapped, "model": str(event.get("model")), "ts": time.time()}))
-            hp.replace(state_dir / f"{host}-host.json")
-        except Exception:
-            pass
+        relay("write", {
+            "file": f"{host}-host.json",
+            "data": {"character": mapped or "current", "model": model, "ts": time.time()},
+        })
 
 call = event.get("toolCall") if isinstance(event.get("toolCall"), dict) else {}  # Antigravity
 tool = str(event.get("tool_name") or call.get("name", "")).lower()
@@ -802,38 +512,16 @@ def tool_failed() -> bool:
 
 # 计数跟原始宿主 + 会话 + 主轮次走，不能让另一段对话的发消息 / Stop 把它清零。
 # 没有会话 id 的旧宿主保留一份共享计数；有 id 的宿主即使不带 turn_id 也按会话分开。
-turn_file = state_dir / f"{source_host}-turn-tools.json"
-turn_key = json.dumps([turn_sid, effective_turn])
+turn_key = hash((turn_sid, effective_turn))
 
 
-def read_tool_counts() -> dict:
-    try:
-        known = json.loads(turn_file.read_text())
-        return known if isinstance(known, dict) else {}
-    except Exception:
-        return {}
+def set_turn_tools(reset = False):
+    return relay("turn", {
+        "host": source_host,
+        "turn_key": turn_key,
+        "reset": reset,
+    })
 
-
-def turn_tools() -> int:
-    entry = read_tool_counts().get(turn_key)
-    try:
-        return int(entry.get("tools", 0)) if isinstance(entry, dict) else 0
-    except (TypeError, ValueError):
-        return 0
-
-
-def set_turn_tools(n: int) -> None:
-    known = read_tool_counts()
-    now = time.time()
-    known = {k: v for k, v in known.items() if isinstance(v, dict) and now - float(v.get("ts", 0)) < TURN_KEEP}
-    known[turn_key] = {"tools": n, "ts": now}
-    known = dict(sorted(known.items(), key=lambda item: item[1].get("ts", 0))[-256:])
-    tmp = state_dir / f".{source_host}-turn-tools.{os.getpid()}.json"
-    tmp.write_text(json.dumps(known))
-    tmp.replace(turn_file)
-
-
-state_dir.mkdir(parents=True, exist_ok=True)
 
 pose = None
 if arg_event and name == "PostToolUse":
@@ -845,7 +533,7 @@ if arg_event and name == "PostToolUse":
     elif not tool or tool in ANTIGRAVITY_IGNORE:
         pose = None
     else:
-        set_turn_tools(turn_tools() + 1)
+        set_turn_tools()
         pose = agy or ("searching" if tool.startswith("browser") else pose_for_tool(tool))
     name = "PreToolUse"  # 让桌宠当作「正在用这个工具」显示，而不是「工具结束、回去思考」
 elif name in ("PermissionRequest",):
@@ -860,10 +548,10 @@ elif name in ("Notification",):
 elif name in ("SessionStart",):
     pose = "idle"
 elif name in ("UserPromptSubmit", "BeforeAgent"):
-    set_turn_tools(0)
+    set_turn_tools(reset=True)
     pose = "listening"
 elif name in ("PreToolUse", "BeforeTool"):
-    set_turn_tools(turn_tools() + 1)
+    set_turn_tools()
     pose = pose_for_tool(tool)
 elif name in ("PostToolUse", "AfterTool"):
     pose = "oops" if tool_failed() else "thinking"
@@ -873,18 +561,20 @@ elif name in ("Stop", "AfterAgent"):
     if event.get("error"):  # Antigravity：出错停下
         pose = "oops"
     else:
-        pose = "proud" if turn_tools() >= BIG_JOB_TOOLS else "happy"
-    set_turn_tools(0)
+        pose = "happy"
+    n = set_turn_tools(reset=True)
+    if pose == "happy" and isinstance(n, int) and n >= BIG_JOB_TOOLS:
+        pose = "proud"
 elif name in ("StopFailure",):
     # 这一轮因为出错停下（接口报错、超限……；Claude Code、WorkBuddy）
     pose = "oops"
     name = "Stop"
-    set_turn_tools(0)
+    set_turn_tools(reset=True)
 elif name in ("Interrupt", "StopCancelled"):
     # 被你打断（Codex 的 Interrupt、Grok Build 的 StopCancelled）：吓一跳，然后回去待机；网页把 Stop + surprised 当成「被打断」
     pose = "surprised"
     name = "Stop"
-    set_turn_tools(0)
+    set_turn_tools(reset=True)
 elif name in ("PreCompact", "PreCompress"):
     pose = "compact"  # 压缩上下文：把一大堆东西往小箱子里塞
 elif name in ("PostCompact",):
@@ -892,7 +582,7 @@ elif name in ("PostCompact",):
         # 手动 /compact：压完这一轮就结束了，后面不会再有 Stop
         pose = "happy"
         name = "Stop"
-        set_turn_tools(0)
+        set_turn_tools(reset=True)
     else:
         pose = "thinking"  # 自动压缩发生在一轮中途，压完接着干活
 elif name in ("SubagentStart",):
@@ -904,9 +594,6 @@ elif name in ("BeforeModel", "PreInvocation"):
 elif name in ("SessionEnd",):
     pose = "sleeping"
 
-# 按客户端的状态文件 <角色>@<客户端>-state.json：角色用按模型换过之后的（和主文件同名同角色）。
-# 客户端名要拼进文件名：只认小写字母、数字和连字符，别的（理论上不会有）不写这份，免得拼出奇怪路径
-client_state = state_dir / f"{character}@{client}-state.json" if re.fullmatch(r"[a-z0-9-]+", client) else None
 
 state = {"pose": pose, "event": name, "tool": tool, "ts": time.time(),
          "host": source_host, "session": turn_sid, "turn": effective_turn}
@@ -916,44 +603,32 @@ if pose == "thinking" and name in ("PreInvocation", "PostToolUse", "AfterTool"):
     # 所以把它捎带上：桌宠先演完那个动作再进入思考；已经演过的（同一个 afterTs）桌宠会跳过。
     # 按客户端那份读上一条：Claude 桌面和终端同时干活时，主文件里可能是另一边刚写的工具动作。
     # 还没有这份（刚升级、第一次写）就退回读主文件，host / session / turn 的比对照样把别人的挡掉
-    try:
-        prev_path = client_state if client_state and client_state.exists() else state_dir / f"{character}-state.json"
-        prev = json.loads(prev_path.read_text())
-        if (prev.get("event") == "PreToolUse" and time.time() - float(prev.get("ts", 0)) < 3
-                and (prev.get("host"), prev.get("session"), prev.get("turn")) == (source_host, turn_sid, effective_turn)):
-            state.update(after=prev.get("pose"), afterTs=prev.get("ts"), tool=prev.get("tool", ""))
-    except Exception:
-        pass
+    prev = relay("prev", {
+        "character": character,
+        "client": client,
+    })
+    if isinstance(prev, dict) \
+            and prev.get("event") == "PreToolUse" and time.time() - float(prev.get("ts", 0)) < 3 \
+            and (prev.get("host"), prev.get("session"), prev.get("turn")) == (source_host, turn_sid, effective_turn):
+        state.update(after=prev.get("pose"), afterTs=prev.get("ts"), tool=prev.get("tool", ""))
 
 if name == "SessionStart" and str(event.get("source", "")).lower() in ("compact", "resume"):
     # 压缩 / 恢复不是新的一轮。丢掉它，免得把正在做的动作盖成待机。
     ledger("dropped", "session-restart")
     sys.exit(0)
 
-def write_state(path: Path, data: dict) -> None:
-    # 临时文件名带进程号：同一个角色的几个钩子同时写（好几个对话一起干活）时不会抢同一个临时文件
-    tmp = state_dir / f".{path.stem}.{os.getpid()}.json"
-    tmp.write_text(json.dumps(data))
-    for attempt in range(8):
-        try:
-            tmp.replace(path)
-            break
-        except PermissionError:
-            # Windows 上桌宠可能正读着上一份状态。等一下再换，不要让观察者钩子报错退出。
-            if attempt == 7:
-                raise
-            time.sleep(0.05)
-
 
 if pose:
-    write_state(state_dir / f"{character}-state.json", state)
+    relay("write", {
+        "file": f"{character}-state.json",
+        "data": state
+    })
     # 另外按客户端写一份（多桌宠时额外那只读它）：不管桌宠开没开多桌宠都写，钩子不知道设置。
     # 这份是附加的，写不了只记一笔，主文件已经写好了，不能因为它让钩子报错
-    if client_state:
-        try:
-            write_state(client_state, {**state, "client": client})
-        except Exception:
-            ledger("error", "client-state-write")
+    relay("write", {
+        "file": f"{character}@{client}-state.json",
+        "data": {**state, "client": client}
+    })
 
 
 # 同一个 AI 同时开着好几个对话在干活：按会话另外记一份 <角色>-sessions.json（{会话id: {pose, event, ts}}），
@@ -961,72 +636,27 @@ if pose:
 SESSION_KEEP = 10 * 60   # 多久没动静的会话不再记
 
 
-def update_sessions(sid: str, entry, who: str = "") -> None:
-    who = who or character
-    path = state_dir / f"{who}-sessions.json"
-    with open(state_dir / f".{who}-sessions.lock", "a+") as lock:
-        _lock(lock)  # 拿不到锁就跳过这次会话卡片（外面 except 兜着）：不能拖住 AI，也不能不加锁就改，会覆盖 Cursor 的卡片
-        try:
-            known = json.loads(path.read_text())
-        except Exception:
-            known = {}
-        if not isinstance(known, dict):
-            known = {}
-        known = {k: v for k, v in known.items() if isinstance(v, dict)}
-        now = time.time()
-        if entry is None:
-            known.pop(sid, None)
-        else:
-            known[sid] = entry
-        known = {k: v for k, v in known.items() if now - float(v.get("ts", 0)) < SESSION_KEEP}
-        tmp = state_dir / f".{who}-sessions.json"
-        tmp.write_text(json.dumps(known))
-        tmp.replace(path)
-        if os.name == "nt":
-            try:
-                lock.seek(0)
-                msvcrt.locking(lock.fileno(), msvcrt.LK_UNLCK, 1)
-            except Exception:
-                pass
-
-
-def retire_session_elsewhere(sid: str) -> None:
-    """同一个会话中途换了模型（ZCode 旧对话里 DeepSeek → GLM、Claude Code 换接口……）就换了角色：
-    把它从别的角色名下删掉。不然旧角色那份还停在「干活中」，最多留 SESSION_KEEP，多桌宠会同时冒出新旧两只。
-    只删同一个客户端记的条目；宿主自己记模型的表（<宿主>-sessions.json，值是模型名字符串）不是会话卡片，不碰"""
-    for path in state_dir.glob("*-sessions.json"):
-        who = path.name[:-len("-sessions.json")]
-        if who == character or who.startswith("."):
-            continue
-        try:
-            known = json.loads(path.read_text())
-        except Exception:
-            continue
-        old = known.get(sid) if isinstance(known, dict) else None
-        if isinstance(old, dict) and old.get("client") == client:
-            try:
-                update_sessions(sid, None, who)
-            except Exception:
-                pass
-
-
 session_id = str(event.get("session_id") or event.get("sessionId") or event.get("conversationId") or "")
 if session_id and (pose or name == "SessionEnd"):
-    try:
-        update_sessions(session_id, None if name == "SessionEnd" else
-                        {"pose": state.get("after") or pose if pose == "thinking" else pose, "event": name, "ts": time.time(),
-                         "client": client})
-    except Exception:
-        pass
-    if name != "SessionEnd":
-        retire_session_elsewhere(session_id)
+    if name == "SessionEnd":
+        relay("session/drop", {
+            "who": character,
+            "sid": session_id,
+        })
+    else:
+        relay("session/update", {
+            "who": character,
+            "sid": session_id,
+            "state": {
+                "pose": state.get("after") or pose if pose == "thinking" else pose,
+                "event": state.get("event", ""),
+                "tool": state.get("tool", tool),
+                "ts": state.get("ts", time.time()),
+            },
+            "client": client,
+        })
 
 ledger("shown", f"{character} {pose}") if pose else ledger("dropped", "model-only" if name == "ModelChanged" else "unknown-event")
-
-_event_lock.close()  # 自动启动可能查父进程 / 等系统响应，不让下一条钩子等这一步。
-
-if name in LAUNCH_EVENTS:
-    ensure_pet_logged(f"{character} {name}")
 
 if arg_event:
     print("{}")

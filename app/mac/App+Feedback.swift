@@ -25,7 +25,7 @@ extension App {
         let v = WKWebView(frame: w.contentView!.bounds, configuration: config)
         v.autoresizingMask = [.width, .height]
         v.navigationDelegate = self
-        v.loadFileURL(root.appendingPathComponent("web/feedback.html"), allowingReadAccessTo: root)
+        v.loadFileURL(root.appendingPathComponent("web/feedback.html").resolvingSymlinksInPath(), allowingReadAccessTo: commonRoot)
         w.contentView!.addSubview(v)
         feedbackWindow = w
         feedbackWeb = v
@@ -115,7 +115,7 @@ extension App {
             case "install":
                 let res = Bundle.main.resourceURL!
                 let missing = ["web", "characters", "integrations"].filter { !fm.fileExists(atPath: res.appendingPathComponent($0).path) }
-                out[id] = "装在 \(Bundle.main.bundlePath.replacingOccurrences(of: NSHomeDirectory(), with: "~"))\(canSelfUpdate ? "" : "（不在应用程序文件夹，不能一键更新）")；缺少 \(missing.isEmpty ? "无" : missing.joined(separator: "、"))；开发者工具/python3 \(pythonReady ? "有" : "没有")；检查更新 \(lastUpdateCheck)"
+                out[id] = "装在 \(Bundle.main.bundlePath.replacingOccurrences(of: NSHomeDirectory(), with: "~"))；缺少 \(missing.isEmpty ? "无" : missing.joined(separator: "、"))；开发者工具/python3 \(pythonReady ? "有" : "没有")；检查更新 \(lastUpdateCheck)"
             case "log": out[id] = Ledger.tail(Self.logURL, 400)
             case "updateLog": out[id] = Ledger.tail(fm.homeDirectoryForCurrentUser.appendingPathComponent("Library/Logs/CrossPet-update.log"), 100)
             case "seen":
@@ -171,7 +171,7 @@ extension App {
                 if id.hasPrefix("events:") { out[id] = Ledger.tail(eventsDir.appendingPathComponent("\(id.dropFirst(7)).jsonl"), 200) }
                 else if id.hasPrefix("state:") {
                     // state:<角色>|<宿主>：状态、多会话按角色记；轮次、按模型换角色按宿主名记（见 web/feedback-plan.js）
-                    let parts = id.dropFirst(6).split(separator: "|").map(String.init)
+                    let parts = id.dropFirst(6).split(separator: "|")
                     let c = parts.first ?? "", host = parts.count > 1 ? parts[1] : c
                     out[id] = ["state", "sessions", "turns", "host"].compactMap { kind -> String? in
                         let t = file(stateDir.appendingPathComponent("\(kind == "turns" || kind == "host" ? host : c)-\(kind).json")).trimmingCharacters(in: .whitespacesAndNewlines)
@@ -268,7 +268,7 @@ extension App {
             diagText = ""   // 每次打开反馈都重新诊断一次（要用时再跑）
             if integrated == nil, integrateScript != nil {
                 runIntegrate(["installed"]) { [weak self] out, _ in
-                    let last = out.split(separator: "\n").last.map(String.init) ?? "[]"
+                    let last = out.split(separator: "\n").last ?? "[]"
                     self?.integrated = (try? JSONSerialization.jsonObject(with: Data(last.utf8))) as? [String] ?? []
                     self?.pushFacts([:])
                 }

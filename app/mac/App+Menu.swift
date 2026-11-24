@@ -13,11 +13,7 @@ extension App {
     func buildMenu() -> NSMenu {
         let menu = NSMenu()
         if let r = latestRelease {
-            if canSelfUpdate {
-                add(menu, updating ? "⬆️ 正在更新到 \(r.tag)…" : "⬆️ 更新到 \(r.tag)", #selector(selfUpdate))
-            } else {
-                add(menu, "⬆️ 有新版本 \(r.tag)，点这里下载", #selector(openRelease))
-            }
+            add(menu, "⬆️ 有新版本 \(r.tag)，点这里下载", #selector(openRelease))
             menu.addItem(.separator())
         }
         add(menu, "摸摸头", #selector(pat))
