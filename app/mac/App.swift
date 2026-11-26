@@ -94,7 +94,12 @@ final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate {
     var dockHover = false
     var dockLeaveAt: Date?
     var dockedAt = Date.distantPast   // 刚拖到边上：之前就在进行的工作不算，先缩进去给个反应，AI 有新动作再跑出来
-    var screensAsleep = false
+    var displaysAsleep = false
+    var sessionInactive = false
+    var screenLocked = false
+    var lockScreenActive = false   // 锁屏中、桌宠挪到了锁屏上面显示（App+LockScreen.swift）
+    /// 看不见、该停动画：屏幕睡了，或会话失活（锁屏 / 切换用户）——锁屏上照样显示时不算
+    var screensAsleep: Bool { displaysAsleep || (sessionInactive && !lockScreenActive) }
     var wasAway = false
     var dockTucked = false   // 现在是缩着的样子（之后换探出来不用先挪窗口）
     var dockCut: [String: Double] = [:]   // 切口位置（网页像素），按 边 + 角色 记
@@ -231,10 +236,13 @@ final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate {
         // 看不见时停动画：窗口被完全挡住、屏幕休眠、锁屏（锁屏时会话失活）
         NotificationCenter.default.addObserver(forName: NSWindow.didChangeOcclusionStateNotification, object: panel, queue: .main) { [weak self] _ in self?.updatePageHidden() }
         let ws = NSWorkspace.shared.notificationCenter
-        for (name, asleep) in [(NSWorkspace.screensDidSleepNotification, true), (NSWorkspace.screensDidWakeNotification, false),
-                               (NSWorkspace.sessionDidResignActiveNotification, true), (NSWorkspace.sessionDidBecomeActiveNotification, false)] {
-            ws.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in self?.screensAsleep = asleep; self?.updatePageHidden() }
+        for (name, asleep) in [(NSWorkspace.screensDidSleepNotification, true), (NSWorkspace.screensDidWakeNotification, false)] {
+            ws.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in self?.displaysAsleep = asleep; self?.updatePageHidden() }
         }
+        for (name, inactive) in [(NSWorkspace.sessionDidResignActiveNotification, true), (NSWorkspace.sessionDidBecomeActiveNotification, false)] {
+            ws.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in self?.sessionInactive = inactive; self?.updatePageHidden() }
+        }
+        setupLockScreen()   // 锁屏时挪到锁屏上面接着显示（App+LockScreen.swift）
         timer = Timer.scheduledTimer(withTimeInterval: 0.3, repeats: true) { [weak self] _ in self?.pollStates() }
         Timer.scheduledTimer(withTimeInterval: 0.05, repeats: true) { [weak self] _ in
             self?.updateClickThrough()
