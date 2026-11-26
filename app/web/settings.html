@@ -141,6 +141,8 @@ input[type=range] { width: 150px; accent-color: var(--accent); }
   <div class="item"><div class="label">文字大小<small id="textNote">名牌、气泡、额度的字；锁着时跟人物一样大</small></div>
     <div class="ctl"><input type="range" id="textSize" min="0.6" max="1.6" step="0.01"><span class="val" id="textSizeVal"></span>
       <button class="link" id="textLink" title="锁着时文字跟着人物大小"></button></div></div>
+  <div class="item" data-only="petOpacity"><div class="label">透明度<small>人物、气泡、名牌一起变淡，不挡后面的东西</small></div>
+    <div class="ctl"><input type="range" id="petOpacity" min="0.1" max="1" step="0.01"><span class="val" id="petOpacityVal"></span><button data-reset-opacity>还原</button></div></div>
   <div class="item"><div class="label">显示名字<small>名牌下面的额度不受影响</small></div>
     <div class="ctl"><label class="switch"><input type="checkbox" data-key="showName"><span></span></label></div></div>
   <div class="item"><div class="label">背景光晕<small>深色背景上会变成一圈亮光，「自动」时深色模式下不显示</small></div>
@@ -264,6 +266,10 @@ function setState(s) {
   if (document.activeElement !== $('textSize')) $('textSize').value = text
   $('textSizeVal').textContent = Math.round(text * 100) + '%'
   showLink(linked)
+  if (s.petOpacity !== undefined && s.petOpacity !== null) {
+    if (document.activeElement !== $('petOpacity')) $('petOpacity').value = s.petOpacity
+    $('petOpacityVal').textContent = Math.round(s.petOpacity * 100) + '%'
+  }
   for (const el of document.querySelectorAll('input[data-key]')) el.checked = !!s[el.dataset.key]
   for (const el of document.querySelectorAll('[data-only]')) el.classList.toggle('hidden', s[el.dataset.only] === undefined || s[el.dataset.only] === null)
   for (const b of $('aura').children) b.classList.toggle('on', b.dataset.v === s.aura)
@@ -482,6 +488,12 @@ $('textLink').onclick = () => state?.textLinked === false
   : post({ cmd: 'set', key: 'textSize', value: +$('size').value })
 // 还原：人物、文字都回 100%，并锁上
 document.querySelector('[data-reset-size]').onclick = () => { post({ cmd: 'set', key: 'size', value: 1 }); post({ cmd: 'set', key: 'textLinked', value: true }) }
+$('petOpacity').oninput = () => {
+  const v = +$('petOpacity').value
+  $('petOpacityVal').textContent = pct(v)
+  post({ cmd: 'set', key: 'petOpacity', value: v })
+}
+document.querySelector('[data-reset-opacity]').onclick = () => post({ cmd: 'set', key: 'petOpacity', value: 1 })
 for (const id of ['sitEvery', 'waterEvery']) $(id).onchange = () => post({ cmd: 'set', key: id, value: Number($(id).value) })
 $('hideHotkey').onchange = () => post({ cmd: 'set', key: 'hideHotkey', value: $('hideHotkey').value })
 // 主桌宠：点「固定为」用下拉里选着的角色；换下拉就直接固定为那个角色

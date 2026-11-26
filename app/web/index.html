@@ -11,6 +11,8 @@ html, body { margin: 0; background: transparent; overflow: hidden; -webkit-user-
    （Windows 上微软雅黑行高大，之前开着名牌、台词折两三行时额度会被挤出去） */
 #wrap { display: flex; flex-direction: column; align-items: center; justify-content: flex-end; height: var(--fit-h, 100vh); }
 #fit { transform-origin: 0 0; }   /* 网页实际拿到的大小和画布对不上时整体等比缩放（见 refit） */
+/* 透明度（设置里调）：人物、气泡、名牌一起变淡；「让开」时的 .25 在这之上再乘 */
+#fit { opacity: var(--pet-o, 1); }
 #wrap > * { flex-shrink: 0; }
 /* 底栏最小高度按 max(1, k)：字比人小时不缩，人物不往下掉 */
 #foot { min-height: calc(62px * max(1, var(--k))); flex-shrink: 0; display: flex; flex-direction: column; align-items: center; }
@@ -432,6 +434,10 @@ function miniGift(from) {
 }
 // 名牌上的名字：设置里可以关掉（额度照常显示）
 function setShowName(on) { document.documentElement.classList.toggle('no-name', !on) }
+// 透明度：外壳交来 0.2–1（不给更低，免得找不到她）
+function setPetOpacity(o) {
+  document.documentElement.style.setProperty('--pet-o', String(o))
+}
 // 文字大小（设置里和人物大小分开调）：外壳交来人物大小、文字大小、锁没锁；这里定好文字区域放大多少（--k），
 // 把画布尺寸交回外壳去设窗口（窗口 = 画布 × 人物大小）。规则在 text-size.js；锁着时 k = 1，和以前一样
 function setSizes(size, textSize, linked) {

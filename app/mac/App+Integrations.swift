@@ -184,6 +184,10 @@ extension App {
                 }
             case "textLinked":
                 defaults.set(value as? Bool ?? true, forKey: "textLinked"); applySizes()
+            case "petOpacity":
+                if let n = value as? Double {
+                    let v = min(1, max(0.1, (n * 100).rounded() / 100)); defaults.set(v, forKey: "petOpacity"); js("setPetOpacity(\(v))")
+                }
             case "showName":
                 let on = value as? Bool ?? true; defaults.set(on, forKey: "showName"); js("setShowName(\(on))")
             case "showMinis":

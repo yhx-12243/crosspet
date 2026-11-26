@@ -17,6 +17,11 @@ extension App {
         return v >= 0.6 && v <= 1.6 ? v : 1
     }
     var textLinked: Bool { defaults.object(forKey: "textLinked") as? Bool ?? true }
+    /// 透明度：网页里整体变淡（#fit 的 opacity），窗口的 alphaValue 留给「收起来」用。没存过 = 1
+    var petOpacity: Double {
+        let v = defaults.double(forKey: "petOpacity")
+        return v >= 0.1 && v <= 1 ? v : 1
+    }
     var showName: Bool { defaults.object(forKey: "showName") as? Bool ?? true }
     var showMinis: Bool { defaults.object(forKey: "showMinis") as? Bool ?? true }
     var agyQuotaMode: String { defaults.string(forKey: "agyQuotaMode") == "cg" ? "cg" : "week" }   // Gemini 额度显示哪些：week 5小时和本周（默认）/ cg 5小时和 Claude/GPT
@@ -181,7 +186,7 @@ extension App {
         let names = defaults.dictionary(forKey: "names") as? [String: String] ?? [:]
         var state: [String: Any] = [
             "version": currentVersion, "appVersion": currentVersion, "whatsNewSeen": defaults.string(forKey: "whatsNewSeen") ?? currentVersion, "platform": "mac",
-            "size": Double(petScale), "textSize": textScale, "textLinked": textLinked, "showName": showName, "showMinis": showMinis, "minisFrom": minisFrom, "eggs": eggsEnabled, "hideFullscreen": hideInFullscreen, "aura": auraMode, "followApps": followApps, "followEvents": followEvents,
+            "size": Double(petScale), "textSize": textScale, "textLinked": textLinked, "petOpacity": petOpacity, "showName": showName, "showMinis": showMinis, "minisFrom": minisFrom, "eggs": eggsEnabled, "hideFullscreen": hideInFullscreen, "aura": auraMode, "followApps": followApps, "followEvents": followEvents,
             "gptQuota": defaults.bool(forKey: "gptQuota"), "agyQuota": defaults.bool(forKey: "agyQuota"), "agyQuotaMode": agyQuotaMode, "gptQuotaNote": codexNote,
             "login": SMAppService.mainApp.status == .enabled,
             "edgeDock": edgeDockEnabled, "dsQuota": dsQuotaEnabled, "quotaAggregate": quotaAggregate, "codexResets": codexResets, "peakStyle": peakStyle, "quotaStyle": quotaStyle, "peakSkins": peakSkins, "powerSave": powerSave, "noSleep": noSleep,

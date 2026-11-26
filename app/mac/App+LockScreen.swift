@@ -15,6 +15,10 @@ private func CGSSpaceCreate(_ cid: Int32, _ one: Int32, _ options: CFDictionary?
 private func CGSSpaceSetAbsoluteLevel(_ cid: Int32, _ space: UInt64, _ level: Int32)
 @_silgen_name("CGSShowSpaces")
 private func CGSShowSpaces(_ cid: Int32, _ spaces: CFArray)
+@_silgen_name("CGSHideSpaces")
+private func CGSHideSpaces(_ cid: Int32, _ spaces: CFArray)
+@_silgen_name("CGSSpaceDestroy")
+private func CGSSpaceDestroy(_ cid: Int32, _ space: UInt64)
 @_silgen_name("CGSSpaceAddWindowsAndRemoveFromSpaces")
 private func CGSSpaceAddWindowsAndRemoveFromSpaces(_ cid: Int32, _ space: UInt64, _ windows: CFArray, _ flags: Int32)
 @_silgen_name("CGSGetActiveSpace")
@@ -23,7 +27,7 @@ private func CGSGetActiveSpace(_ cid: Int32) -> UInt64
 enum SkyLight {
     private static var lockSpace: UInt64 = 0
 
-    /// 挪到锁屏之上的空间（第一次用时建好）
+    /// 挪到锁屏之上的空间（每次锁屏新建，解锁时拆掉）
     static func raiseAboveLock(_ windows: [Int]) {
         guard !windows.isEmpty else { return }
         let cid = CGSMainConnectionID()
@@ -35,11 +39,17 @@ enum SkyLight {
         CGSSpaceAddWindowsAndRemoveFromSpaces(cid, lockSpace, windows as CFArray, 7)
     }
 
-    /// 挪回当前的普通空间（之后由调用的人重设 collectionBehavior，让「所有桌面都显示」重新生效）
+    /// 挪回当前的普通空间（之后由调用的人重设 collectionBehavior，让「所有桌面都显示」重新生效），再把锁屏空间拆掉。
+    /// 不拆的话这个层级 400 的空间一直「显示」着，挪回来的窗口会排到所有窗口最上面：盖过菜单栏、程序坞，
+    /// 也盖过截屏软件冻结屏幕时铺的遮罩（QQ 截图的遮罩在层级 101），冻住的画面上她还在动
     static func restore(_ windows: [Int]) {
-        guard !windows.isEmpty else { return }
         let cid = CGSMainConnectionID()
-        CGSSpaceAddWindowsAndRemoveFromSpaces(cid, CGSGetActiveSpace(cid), windows as CFArray, 7)
+        if !windows.isEmpty { CGSSpaceAddWindowsAndRemoveFromSpaces(cid, CGSGetActiveSpace(cid), windows as CFArray, 7) }
+        if lockSpace != 0 {
+            CGSHideSpaces(cid, [lockSpace] as CFArray)
+            CGSSpaceDestroy(cid, lockSpace)
+            lockSpace = 0
+        }
     }
 }
 
