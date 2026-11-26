@@ -1,30 +1,23 @@
 """Cursor observer hooks -> the CrossPet character for the model each conversation uses."""
 import contextlib
-import ctypes
+import fcntl
+import functools
 import hashlib
+import http.client
 import json
 import os
 from pathlib import Path
+import select
+import socket
 import sys
 import time
-
-if os.name == 'nt':
-    import msvcrt
-else:
-    import fcntl
-    import select
 
 # 每条事件都带 Cursor 里选的模型（model / model_id）：按它换成对应的角色，和 crosspet-hook.py 的多模型宿主一样。
 # 认不出的模型（Cursor 自家的 Composer、Auto……）用接入时指定的角色（命令末尾的参数），没指定就由当前角色来演
 FALLBACK = sys.argv[1] if len(sys.argv) > 1 else None
 
 # Same folders as crosspet-hook.py and the shells: the macOS pet reads /tmp/crosspet.
-if os.name == 'nt':
-    ROOT = Path(os.environ.get('CROSSPET_DATA_DIR') or Path(os.environ['LOCALAPPDATA']) / 'CrossPet')
-    STATE = Path(os.environ.get('CROSSPET_STATE_DIR') or ROOT / 'state')
-else:
-    ROOT = Path(os.environ.get('CROSSPET_DATA_DIR') or Path.home() / 'Library/Application Support/CrossPet')
-    STATE = Path(os.environ.get('CROSSPET_STATE_DIR') or '/tmp/crosspet')
+ROOT = Path(os.getenv('CROSSPET_DATA_DIR') or Path.home() / 'Library/Application Support/CrossPet')
 # 多桌宠按客户端分：会话条目带 client，另写 <角色>@cursor-state.json（同 crosspet-hook.py 的 detect_client）
 CLIENT = 'cursor'
 BIG_JOB_TOOLS = 8  # Same as crosspet-hook.py: a turn with this many tools ends 'proud'.
@@ -35,40 +28,25 @@ OBSERVERS = ('sessionStart', 'sessionEnd', 'beforeSubmitPrompt', 'postToolUse', 
              'afterAgentThought', 'afterAgentResponse', 'subagentStop', 'preCompact', 'stop')
 
 
+@functools.cache
+def get_socket():
+    path = Path.home() / ".crosspet/relay.sock"
+    sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    sock.connect(str(path))
+    return sock
+
+
+def relay(action: str, data: object):
+    try:
+        conn = http.client.HTTPConnection("localhost", timeout=0.5)
+        conn.sock = get_socket()
+        conn.request("POST", f"/crosspet/{action}", body=json.dumps(data), headers={"Content-Type": "application/json; charset=utf-8"})
+        return json.load(conn.getresponse())
+    except:
+        pass
+
+
 def read_event():
-    """Parse one complete UTF-8 JSON object without waiting for pipe EOF."""
-    if os.name != 'nt':
-        return read_event_posix()
-    import msvcrt
-    from ctypes import wintypes
-    handle = msvcrt.get_osfhandle(sys.stdin.fileno())
-    kernel = ctypes.WinDLL('kernel32', use_last_error=True)
-    available = wintypes.DWORD()
-    buffer = b''
-    end = time.monotonic() + 0.6
-    while time.monotonic() < end and len(buffer) < 4 * 1024 * 1024:
-        ok = kernel.PeekNamedPipe(wintypes.HANDLE(handle), None, 0, None, ctypes.byref(available), None)
-        if not ok:
-            if ctypes.get_last_error() == 109:
-                break
-            chunk = os.read(sys.stdin.fileno(), 65536)
-        elif available.value:
-            chunk = os.read(sys.stdin.fileno(), min(available.value, 65536))
-        else:
-            time.sleep(.005)
-            continue
-        if not chunk:
-            break
-        buffer += chunk
-        if buffer.rstrip().endswith(b'}'):
-            try:
-                return json.loads(buffer.decode('utf-8-sig'))
-            except (ValueError, UnicodeDecodeError):
-                pass
-    return json.loads(buffer.decode('utf-8-sig'))
-
-
-def read_event_posix():
     """macOS: the same read, waiting with select instead of PeekNamedPipe."""
     fd = sys.stdin.fileno()
     buffer = b''
@@ -115,11 +93,7 @@ def locked(name='.cursor-bridge.lock'):
         while True:
             lock.seek(0)
             try:
-                if os.name == 'nt':
-                    msvcrt.locking(lock.fileno(), msvcrt.LK_NBLCK, 1)
-                else:
-                    fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-                break
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
             except OSError:
                 if time.monotonic() >= until:
                     raise TimeoutError('state lock')
@@ -128,10 +102,7 @@ def locked(name='.cursor-bridge.lock'):
             yield
         finally:
             lock.seek(0)
-            if os.name == 'nt':
-                msvcrt.locking(lock.fileno(), msvcrt.LK_UNLCK, 1)
-            else:
-                fcntl.flock(lock, fcntl.LOCK_UN)
+            fcntl.flock(lock, fcntl.LOCK_UN)
 
 
 def character_for_model(model):

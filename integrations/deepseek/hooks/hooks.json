@@ -5,7 +5,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "mkdir -p /tmp/crosspet && python3 \"$HOME/Library/Application Support/CrossPet/crosspet-hook.py\" deepseek",
+            "command": "python3 \"$HOME/Library/Application Support/CrossPet/crosspet-hook.py\" deepseek",
             "timeout": 5
           }
         ]
@@ -16,7 +16,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "mkdir -p /tmp/crosspet && python3 \"$HOME/Library/Application Support/CrossPet/crosspet-hook.py\" deepseek",
+            "command": "python3 \"$HOME/Library/Application Support/CrossPet/crosspet-hook.py\" deepseek",
             "timeout": 5
           }
         ]
@@ -28,7 +28,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "mkdir -p /tmp/crosspet && python3 \"$HOME/Library/Application Support/CrossPet/crosspet-hook.py\" deepseek",
+            "command": "python3 \"$HOME/Library/Application Support/CrossPet/crosspet-hook.py\" deepseek",
             "timeout": 5
           }
         ]
@@ -40,7 +40,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "mkdir -p /tmp/crosspet && python3 \"$HOME/Library/Application Support/CrossPet/crosspet-hook.py\" deepseek",
+            "command": "python3 \"$HOME/Library/Application Support/CrossPet/crosspet-hook.py\" deepseek",
             "timeout": 5
           }
         ]
@@ -51,7 +51,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "mkdir -p /tmp/crosspet && python3 \"$HOME/Library/Application Support/CrossPet/crosspet-hook.py\" deepseek",
+            "command": "python3 \"$HOME/Library/Application Support/CrossPet/crosspet-hook.py\" deepseek",
             "timeout": 5
           }
         ]
@@ -62,7 +62,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "mkdir -p /tmp/crosspet && python3 \"$HOME/Library/Application Support/CrossPet/crosspet-hook.py\" deepseek",
+            "command": "python3 \"$HOME/Library/Application Support/CrossPet/crosspet-hook.py\" deepseek",
             "timeout": 5
           }
         ]

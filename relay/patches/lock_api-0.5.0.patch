@@ -1,0 +1,38 @@
+diff --git a/src/rwlock.rs b/src/rwlock.rs
+index 70df819..b90fbe3 100644
+--- a/src/rwlock.rs
++++ b/src/rwlock.rs
+@@ -1524,6 +1524,16 @@ impl<'a, R: RawRwLock + 'a, T: ?Sized + 'a> RwLockReadGuard<'a, R, T> {
+         unsafe { s.rwlock.raw.unlock_shared(state) };
+         f()
+     }
++
++    /// Returns the raw guard and the `RwLock` it was derived from.
++    ///
++    /// This is useful for converting the guard back to its original form.
++    pub fn into_inner(s: Self) -> (&'a RwLock<R, T>, ManuallyDrop<R::SharedGuard>) {
++        let rwlock = s.rwlock;
++        let guard = unsafe { ptr::read(&s.guard) };
++        mem::forget(s);
++        (rwlock, guard)
++    }
+ }
+ 
+ impl<'a, R: RawRwLockFair + 'a, T: ?Sized + 'a> RwLockReadGuard<'a, R, T> {
+@@ -1904,6 +1914,16 @@ impl<'a, R: RawRwLock + 'a, T: ?Sized + 'a> RwLockWriteGuard<'a, R, T> {
+         unsafe { s.rwlock.raw.unlock_exclusive(state) };
+         f()
+     }
++
++    /// Returns the raw guard and the `RwLock` it was derived from.
++    ///
++    /// This is useful for converting the guard back to its original form.
++    pub fn into_inner(s: Self) -> (&'a RwLock<R, T>, ManuallyDrop<R::ExclusiveGuard>) {
++        let rwlock = s.rwlock;
++        let guard = unsafe { ptr::read(&s.guard) };
++        mem::forget(s);
++        (rwlock, guard)
++    }
+ }
+ 
+ impl<'a, R: RawRwLockDowngrade + 'a, T: ?Sized + 'a> RwLockWriteGuard<'a, R, T> {

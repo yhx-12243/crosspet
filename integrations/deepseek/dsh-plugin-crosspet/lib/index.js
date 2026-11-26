@@ -134,7 +134,7 @@ export function apply(ctx, config = {}) {
   // ---- 跟着 AI 出现 ----
   // 桌宠在跑时把自己的进程号写在 <状态目录>/pet.pid；从菜单手动退出时在数据目录写 user-quit（Harness 重开或重启电脑后作废），
   // 设置里关掉时写 ai-autostart-off。用独立进程打开（detached），Harness 退出时桌宠不会被一起关掉
-  const appData = process.platform === "win32" ? data : join(homedir(), "Library", "Application Support", "CrossPet");
+  const appData = join(homedir(), "Library/Application Support/CrossPet");
 
   // ---- 事件记录（反馈「AI 干活时她没反应」用）：数据目录 events/deepseek.jsonl，格式和 crosspet-hook.py 一样（见 docs/架构.md「记录」）。
   // 只记事件名、工具名、结果，不记消息和工具参数；只留最近 200 行。插件只有一个进程，按顺序排队写就行
@@ -158,8 +158,7 @@ export function apply(ctx, config = {}) {
   function noteAutostart(source, result) {  // 写进 <状态目录>/autostart.txt，排查「为什么没出来」用
     const at = new Date().toLocaleString("zh-CN", { hour12: false });
     // Windows 上带 BOM：系统自带的 PowerShell 5 没有 BOM 就按 GBK 读，中文会乱码
-    const bom = process.platform === "win32" ? "\ufeff" : "";
-    mkdir(dir, { recursive: true }).then(() => writeFile(join(dir, "autostart.txt"), `${bom}${at} deepseek ${source}：${result}\n`)).catch(() => {});
+    mkdir(dir, { recursive: true }).then(() => writeFile(join(dir, "autostart.txt"), `${at} deepseek ${source}：${result}\n`)).catch(() => {});
   }
   function ensurePet(source) {
     if (config.autostart === false) return noteAutostart(source, "不打开：插件配置里 autostart 是 false");

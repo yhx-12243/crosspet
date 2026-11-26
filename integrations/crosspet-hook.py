@@ -17,7 +17,6 @@
 """
 import base64
 import functools
-import hashlib
 import http.client
 import json
 import os
@@ -30,7 +29,7 @@ from pathlib import Path
 BIG_JOB_TOOLS = 8  # 一轮里用了这么多次工具，结束时「得意」一下
 
 character = sys.argv[1] if len(sys.argv) > 1 else "claude"
-default_data = os.environ.get("CROSSPET_DATA_DIR")
+default_data = os.getenv("CROSSPET_DATA_DIR")
 # 桌宠的数据目录（角色、退出记号）：设了 CROSSPET_DATA_DIR 就用它（测试也靠它），没设时 Windows 在 %LOCALAPPDATA%\CrossPet，macOS 在 Application Support
 app_data = Path.home() / "Library/Application Support/CrossPet" if default_data is None else Path(default_data)
 
@@ -44,7 +43,7 @@ ledger_info = {"ev": "", "tool": "", "sid": "", "turn": False}
 
 @functools.cache
 def get_socket():
-    path = Path.home() / ".server" / "backend.sock"
+    path = Path.home() / ".crosspet/relay.sock"
     sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
     sock.connect(str(path))
     return sock
@@ -77,7 +76,7 @@ def detect_client(host: str) -> str:
     只能看它给子进程的 CLAUDE_CODE_ENTRYPOINT 分：claude-desktop 是桌面，其他值（cli、sdk、IDE 插件）或没有都算终端。
     别的宿主一个程序就是一个客户端，用接入名（Codex 是 codex；Grok Build 借 Claude 钩子来的，host 已换成 grok）"""
     if host == "claude":
-        return "claude-desktop" if os.environ.get("CLAUDE_CODE_ENTRYPOINT") == "claude-desktop" else "claude-cli"
+        return "claude-desktop" if os.getenv("CLAUDE_CODE_ENTRYPOINT") == "claude-desktop" else "claude-cli"
     return integration_name([sys.argv[0], host, *sys.argv[2:]])
 
 
@@ -169,7 +168,7 @@ if character == "ccgui":
     try:
         enabled = json.loads((app_data / "ccgui-bridge.json").read_text(encoding="utf-8"))
         token = enabled.get("token") if isinstance(enabled, dict) else None
-        if not isinstance(token, str) or not token or token != os.environ.get("CROSSPET_CCGUI_TOKEN"):
+        if not isinstance(token, str) or not token or token != os.getenv("CROSSPET_CCGUI_TOKEN"):
             raise ValueError("retired bridge")
     except (OSError, ValueError):
         ledger("dropped", "ccgui-disconnected")
@@ -179,7 +178,7 @@ _sid = str(event.get("session_id") or event.get("sessionId") or event.get("conve
 _call = event.get("toolCall") if isinstance(event.get("toolCall"), dict) else {}
 ledger_info.update(ev=str(event.get("hook_event_name") or (sys.argv[2] if len(sys.argv) > 2 else ""))[:60],
                    tool=str(event.get("tool_name") or _call.get("name", "")).lower()[:60],
-                   sid=hashlib.sha1(_sid.encode("utf-8")).hexdigest()[:6] if _sid else "",
+                   sid=_sid,
                    turn=bool(event.get("turn_id")), client=detect_client(character))
 _prev_excepthook = sys.excepthook
 
@@ -213,8 +212,8 @@ if event.get("cursor_version") and cursor_bridge_installed():
 # Grok Build：每个钩子进程都带 GROK_HOOK_EVENT。它还会读 ~/.claude/settings.json 的钩子，那边的 CrossPet 钩子
 # 就会以 claude 的名义被它触发：单独接入了 Grok（~/.grok/hooks/crosspet.json）时丢掉，免得同一件事演两遍；
 # 没接入时改成 Grok 来演，不能让 Grok 的活算到 Claude 头上
-if os.environ.get("GROK_HOOK_EVENT") and character != "grok":
-    grok_home = Path(os.environ.get("GROK_HOME") or Path.home() / ".grok")
+if os.getenv("GROK_HOOK_EVENT") and character != "grok":
+    grok_home = Path(os.getenv("GROK_HOME") or Path.home() / ".grok")
     if (grok_home / "hooks" / "crosspet.json").exists():
         ledger("dropped", "grok-imported-claude-hook")
         sys.exit(0)
@@ -233,18 +232,18 @@ def trae_hooks_installed() -> bool:
     return False
 
 
-if os.environ.get("TRAE_PROJECT_DIR") and character != "trae":
+if os.getenv("TRAE_PROJECT_DIR") and character != "trae":
     if trae_hooks_installed():
         ledger("dropped", "trae-imported-claude-hook")
         sys.exit(0)
     character = "trae"
 # Grok Build 关闭会话时，在 SessionEnd 之后还会补发一个 reason=shutdown 的 Stop（不是一轮做完）：
 # 演了会把刚睡着的她拉回「开心」（10-27 实测）
-if os.environ.get("GROK_HOOK_EVENT") and event.get("hook_event_name") == "Stop" and event.get("reason") == "shutdown":
+if os.getenv("GROK_HOOK_EVENT") and event.get("hook_event_name") == "Stop" and event.get("reason") == "shutdown":
     ledger("dropped", "grok-shutdown-stop")
     sys.exit(0)
 # Grok Build 的字段是驼峰写法；事件名（hook_event_name）已经是 Claude 的写法
-if os.environ.get("GROK_HOOK_EVENT"):
+if os.getenv("GROK_HOOK_EVENT"):
     for camel, snake in (("toolName", "tool_name"), ("toolInput", "tool_input"), ("notificationType", "notification_type")):
         if camel in event and snake not in event:
             event[snake] = event[camel]
@@ -254,7 +253,7 @@ if os.environ.get("GROK_HOOK_EVENT"):
 # 例外：ChatGPT 桌面版的本地项目也放在这里（~/.codex/.chatgpt-projects/<项目>），那是你让它干的活，照常演（#38）
 if character == "gpt":
     try:
-        codex_home = Path(os.environ.get("CODEX_HOME") or Path.home() / ".codex").resolve()
+        codex_home = Path(os.getenv("CODEX_HOME") or Path.home() / ".codex").resolve()
         cwd = Path(str(event.get("cwd") or "")).resolve() if event.get("cwd") else None
         projects = codex_home / ".chatgpt-projects"
         if cwd and (cwd == codex_home or codex_home in cwd.parents) and projects not in cwd.parents:
@@ -297,7 +296,7 @@ TURN_KEEP = 24 * 3600
 
 def turn_gate(owner: str, sid: str, tid: str, name: str, child: bool) -> tuple | None:
     """返回 (这条事件要不要演, 工具计数所属的主轮次)。调用者持有整条事件的锁。"""
-    return relay("turn", {
+    return relay("turn/gate", {
         "owner": owner,
         "sid": sid,
         "tid": tid,
@@ -388,7 +387,7 @@ def remember_session_model(host: str, fallback: str = "") -> str:
         data["sid"] = sid
     if model is not None:
         data["model"] = model
-    saved = relay("remember", data)
+    saved = relay("model", data)
     return model or saved or fallback or HOST_DEFAULT_MODEL.get(host, "")
 
 
@@ -416,10 +415,10 @@ if character in SELF_HOSTS:
     host = character
     # 先看事件里的模型名（Claude Code 会话开始时给的、Codex 每条都给的，是实际要用的那个）；
     # 环境变量只在事件里没有时兜底：CC Switch 之类会把它们写进 settings.json，但 Claude 桌面 App 登录的账号照样走 Anthropic
-    env_model = os.environ.get("ANTHROPIC_MODEL", "") if host == "claude" else ""
+    env_model = os.getenv("ANTHROPIC_MODEL", "") if host == "claude" else ""
     model = remember_session_model(host, env_model)
     mapped = character_for_model(model) \
-        or (character_for_url(os.environ.get("ANTHROPIC_BASE_URL", "")) if host == "claude" else None)
+        or (character_for_url(os.getenv("ANTHROPIC_BASE_URL", "")) if host == "claude" else None)
     if not installed(mapped):
         mapped = host
     character = mapped
@@ -512,11 +511,11 @@ def tool_failed() -> bool:
 
 # 计数跟原始宿主 + 会话 + 主轮次走，不能让另一段对话的发消息 / Stop 把它清零。
 # 没有会话 id 的旧宿主保留一份共享计数；有 id 的宿主即使不带 turn_id 也按会话分开。
-turn_key = hash((turn_sid, effective_turn))
+turn_key = (turn_sid, effective_turn)
 
 
 def set_turn_tools(reset = False):
-    return relay("turn", {
+    return relay("turn/tools", {
         "host": source_host,
         "turn_key": turn_key,
         "reset": reset,

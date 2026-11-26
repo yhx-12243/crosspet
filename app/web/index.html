@@ -1030,13 +1030,7 @@ function setCharacter(id, quiet) {
 // ---- 按时段 / 节日打招呼 ----
 // 每个角色在每个时段（早上、中午、下午、晚上、深夜、凌晨）第一次见面时演一次专属动作；节日当天第一次见面换成节日装扮。
 // 打过招呼的记在本机（localStorage），重启 App 不会重复。没画立绘的角色只说台词；连台词都没有就用平常那句。
-// 农历节日的公历日期（春节、元宵、端午、中秋），用 lunardate 算好写死，2036 年之后需要补
-const LUNAR = {
-  2026: ['02-17', '03-03', '06-19', '09-25'], 2027: ['02-06', '02-20', '06-09', '09-15'], 2028: ['01-26', '02-09', '05-28', '10-03'],
-  2029: ['02-13', '02-27', '06-16', '09-22'], 2030: ['02-03', '02-17', '06-05', '09-12'], 2031: ['01-23', '02-06', '06-24', '10-01'],
-  2032: ['02-11', '02-25', '06-12', '09-19'], 2033: ['01-31', '02-14', '06-01', '09-08'], 2034: ['02-19', '03-05', '06-20', '09-27'],
-  2035: ['02-08', '02-22', '06-10', '09-16'], 2036: ['01-28', '02-11', '05-30', '10-04'],
-}
+const fmt = new Intl.DateTimeFormat('en-US', { calendar: 'chinese', month: '2-digit', day: '2-digit' })
 const pad2 = n => String(n).padStart(2, '0')
 const ymd = d => `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`
 function timeSlot(d) {
@@ -1044,18 +1038,14 @@ function timeSlot(d) {
   return h >= 23 || h < 2 ? 'night' : h < 5 ? 'dawn' : h < 11 ? 'morning' : h < 14 ? 'noon' : h < 18 ? 'afternoon' : 'evening'
 }
 function festivalOf(d) {
-  const y = d.getFullYear(), md = ymd(d).slice(5), [spring, lantern, dragonboat, midautumn] = LUNAR[y] || []
-  // 单日的节日优先（中秋偶尔落在国庆假期里）
-  if (md === lantern) return 'lantern'
-  if (md === dragonboat) return 'dragonboat'
-  if (md === midautumn) return 'midautumn'
+  const y = d.getFullYear(), md = ymd(d).slice(5), lunar = Object.fromEntries(fmt.formatToParts(d).map(k => [k.type, k.value])), lmd = `${lunar.month}-${lunar.day}`
+  if (lmd === '01-15') return 'lantern'
+  if (lmd === '05-05') return 'dragonboat'
+  if (lmd === '08-15') return 'midautumn'
   if (md === '10-31') return 'halloween'
   if (md === '12-24' || md === '12-25') return 'christmas'
   if (md === '01-01') return 'newyear'
-  if (spring) {
-    const days = (d - new Date(`${y}-${spring}T00:00:00`)) / 86400000
-    if (days >= 0 && days < 7) return 'spring'   // 初一到初七
-  }
+  if (lmd >= '01-01' && lmd <= '01-07') return 'spring' // 初一到初七
   if (md >= '10-01' && md <= '10-07') return 'national'
   return null
 }

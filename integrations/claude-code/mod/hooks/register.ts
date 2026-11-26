@@ -10,11 +10,11 @@ import type { EngineInterface, Register } from 'claude-code'
 
 let home: string | undefined;
 async function getHome($: EngineInterface): Promise<string> {
-  return home ? home : (home = await $.env.get('HOME'))
+  return home ? home : (home = (await $.env.get('HOME'))!)
 }
 
 async function relay($: EngineInterface, action: string, data: unknown): Promise<void> {
-  const socketPath = `${await getHome($)}/.server/backend.sock`
+  const socketPath = `${await getHome($)}/.crosspet/relay.sock`
   try {
     await $.http.fetch(`http://backend/crosspet/${action}`, {
       method: 'POST',
@@ -72,14 +72,10 @@ function characterForModel(model: string): string | undefined {
 }
 // 会话 id → 正在演的角色（还没看到模型时是 Claude）
 const actors = new Map<string, string>()
-async function charactersDir($: EngineInterface): Promise<string> {
-  return `${await getHome($)}/Library/Application Support/CrossPet/characters`
-}
 async function noteModel($: EngineInterface, model: string): Promise<void> {
   if (!model) return
   const sid = await $.session.id()
   let who = characterForModel(model) ?? characterForUrl((await $.env.get('ANTHROPIC_BASE_URL')) ?? '') ?? ID
-  if (who !== ID && !(await $.fs.exists(`${await charactersDir($)}/${who}/character.json`))) who = ID   // 这个角色没装
   const old = actors.get(sid)
   if (old === who) return
   actors.set(sid, who)
@@ -121,9 +117,6 @@ async function setState($: EngineInterface, state: State): Promise<void> {
   await updateSession($, who, sid, state, client)
 }
 const BIG_JOB_TOOLS = 8
-
-async function ensurePet($: EngineInterface): Promise<void> {
-}
 
 type Limit = { kind: string; percentUsed: number; resetsAt?: string }
 
@@ -167,7 +160,6 @@ export const register: Register = on => {
   let tools = 0
 
   on('session.start', async ($, e, next) => {
-    void ensurePet($).catch(() => {})
     await setState($, { pose: 'idle', event: 'SessionStart', tool: '', ts: Date.now() / 1000 })
     const usage = await $.session.usage()
     const q = quotaOf(usage.rateLimits)
@@ -176,7 +168,6 @@ export const register: Register = on => {
   })
 
   on('prompt.submit', async ($, e, next) => {
-    void ensurePet($).catch(() => {})
     tools = 0
     await setState($, { pose: 'listening', event: 'UserPromptSubmit', tool: '', ts: Date.now() / 1000 })
     return next(e)

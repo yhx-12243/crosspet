@@ -1,0 +1,9 @@
+{
+	"allowed_origins": [
+		"chrome-extension://<id>/"
+	],
+	"description": "CrossPet 桌宠联动",
+	"name": "io.github.crosspet",
+	"path": "/path/to/crosspetd",
+	"type": "stdio"
+}
