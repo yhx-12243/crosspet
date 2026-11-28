@@ -4,12 +4,10 @@ use std::{
     time::SystemTime,
 };
 
+use http::StatusCode;
 use serde::Deserialize;
 
-use crate::{
-    api,
-    libs::{error::serialize_err, response::JkmxJsonResponse},
-};
+use crate::libs::{error::serialize_err, response::JkmxJsonResponse};
 
 fn input() -> io::Result<Box<[u8]>> {
     #[cfg(feature = "build-std")]
@@ -43,26 +41,26 @@ fn output(prefix: &[u8], res: &[u8]) -> io::Result<()> {
 #[derive_const(Deserialize)]
 #[serde(tag = "type")]
 enum Request {
-    Write(api::write::WriteRequest),
-    Ledger(api::ledger::LedgerRequest),
-    SessionUpdate(api::session::SessionUpdateRequest),
-    SessionDrop(api::session::SessionDropRequest),
-    Model(api::model::ModelRequest),
-    TurnGate(api::turn::TurnGateRequest),
-    TurnTools(api::turn::TurnToolsRequest),
+    Write(super::write::WriteRequest),
+    Ledger(super::ledger::LedgerRequest),
+    SessionUpdate(super::session::SessionUpdateRequest),
+    SessionDrop(super::session::SessionDropRequest),
+    Model(super::model::ModelRequest),
+    TurnGate(super::turn::TurnGateRequest),
+    TurnTools(super::turn::TurnToolsRequest),
 }
 
 pub fn main_inner() -> JkmxJsonResponse {
     let now = SystemTime::now();
     let bytes = input()?;
     match serde_json::from_slice(&bytes)? {
-        Request::Write(req) => api::write::main(req),
-        Request::Ledger(req) => api::ledger::main(req, now),
-        Request::SessionUpdate(req) => api::session::update(req),
-        Request::SessionDrop(req) => api::session::𝑑𝑟𝑜𝑝(req),
-        Request::Model(req) => api::model::main(req, now),
-        Request::TurnGate(req) => api::turn::gate(req, now),
-        Request::TurnTools(req) => api::turn::tools(req, now),
+        Request::Write(req) => super::write::main(req),
+        Request::Ledger(req) => super::ledger::main(req, now),
+        Request::SessionUpdate(req) => super::session::update(req),
+        Request::SessionDrop(req) => super::session::𝑑𝑟𝑜𝑝(req),
+        Request::Model(req) => super::model::main(req, now),
+        Request::TurnGate(req) => super::turn::gate(req, now),
+        Request::TurnTools(req) => super::turn::tools(req, now),
     }
 }
 
@@ -70,7 +68,17 @@ pub fn main() {
     let mut buf = *b"{\"code\":\0\0\0,\"result\":";
 
     let (code, body, prefix) = match main_inner() {
-        JkmxJsonResponse::Response(c, b) => (c, b, buf.as_mut_slice()),
+        JkmxJsonResponse::Response(c, b) => (
+            c, b,
+            if c == StatusCode::OK {
+                buf.as_mut_slice()
+            } else {
+                unsafe {
+                    copy_nonoverlapping(b"error\":".as_ptr(), buf.as_mut_ptr().add(13), 7);
+                    buf.get_unchecked_mut(..20)
+                }
+            },
+        ),
         JkmxJsonResponse::Error(c, e) => unsafe {
             copy_nonoverlapping(b"error\":".as_ptr(), buf.as_mut_ptr().add(13), 7);
             (c, serialize_err(&*e).into(), buf.get_unchecked_mut(..20))

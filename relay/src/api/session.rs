@@ -8,6 +8,7 @@ use std::{
 use compact_str::CompactString;
 use hashbrown::HashMap;
 use http::StatusCode;
+use rmcp::schemars;
 use serde::{Deserialize, Serialize};
 
 use crate::libs::{
@@ -15,27 +16,39 @@ use crate::libs::{
 };
 
 #[derive(Debug)]
-#[derive_const(Deserialize, Serialize)]
+#[derive_const(Deserialize, Serialize, schemars::JsonSchema)]
 pub struct State {
+    /// 这个会话现在的姿态，比如 `thinking`、`running`、`happy`（取值见 `crosspet-hook.py`）。
     pose: CompactString,
+    /// 触发这个姿态的事件名，比如 `PreToolUse`、`Stop`。
     event: CompactString,
+    /// 正在用的工具名（小写），没有就是空字符串。
     tool: CompactString,
+    /// 写入时间，Unix 秒（带小数）。也用来清掉 10 分钟（600 秒）没动静的会话。
     ts: f64,
+    /// 哪个客户端（比如 `claude-cli`、`claude-desktop`、`codex`），多桌宠时按它分给对应的那只。
+    /// 不传或为空时用外层的 `client`。
     #[serde(default)]
     client: CompactString,
 }
 
-#[derive_const(Deserialize)]
+#[derive_const(Deserialize, schemars::JsonSchema)]
 pub struct SessionUpdateRequest {
+    /// 角色 id（按模型换过之后的，比如 `deepseek`），写进 `<who>-sessions.json`；只能是 1～24 个字母、数字、`-`、`_`，否则返回 400。
     who: CompactString,
+    /// 会话 id。
     sid: CompactString,
+    /// 这个会话的新状态，整条替换旧的。
     state: State,
+    /// 哪个客户端；`state.client` 为空时补进去。
     client: CompactString,
 }
 
-#[derive_const(Deserialize)]
+#[derive_const(Deserialize, schemars::JsonSchema)]
 pub struct SessionDropRequest {
+    /// 角色 id，从 `<who>-sessions.json` 里删；只能是 1～24 个字母、数字、`-`、`_`，否则返回 400。
     who: CompactString,
+    /// 要删的会话 id，不存在也算成功。
     sid: CompactString,
 }
 
@@ -77,10 +90,15 @@ pub fn update(SessionUpdateRequest { who, sid, mut state, client }: SessionUpdat
     for f in read_dir(dir::base())? {
         #[cfg(feature = "build-std")]
         let mut s = {
+            use core::{mem::replace, ptr};
             use std::os::unix::fs::DirEntryExt2;
             let mut f = f?;
-            let p = core::ptr::from_mut(f.file_name_mut()).cast::<Box<[u8]>>();
-            core::mem::take(unsafe { &mut *p }).into_vec()
+            let p = ptr::from_mut(f.file_name_mut()).cast::<Box<[u8]>>();
+            let p = unsafe { &mut *p };
+            let e = ptr::slice_from_raw_parts_mut(unsafe { p.as_mut_ptr().add(p.len() - 1) }, 0);
+            let mut v = replace(p, unsafe { Box::from_raw(e) }).into_vec();
+            v.pop();
+            v
         };
         #[cfg(not(feature = "build-std"))]
         let mut s = f?.file_name().into_encoded_bytes();

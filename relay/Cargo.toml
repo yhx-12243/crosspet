@@ -2,20 +2,23 @@ cargo-features = ["unstable-editions"]
 
 [package]
 name = "crosspet-relay"
-version = "1.4.1+4"
+version = "1.4.1+5"
 edition = "future"
 
 [dependencies]
 axum = { version = "0.8.9" }
 bytes = { version = "1.12.2", features = ["serde"] }
-compact_str = { version = "0.10.0", features = ["serde"] }
+compact_str = { version = "0.10.0", features = ["schemars", "serde"] }
 env_logger = { version = "0.11.12", default-features = false, features = ["auto-color", "humantime"] }
+futures-util = { version = "0.3.34", features = ["unstable"] }
 hashbrown = { version = "0.17.2", features = ["nightly", "serde"] }
 http = "1.5.0"
+http-body-util = "0.1.5"
 hyper = { version = "1.13.0", features = ["nightly"] }
 hyper-util = "0.1.21"
 log = { version = "0.4.35", features = ["release_max_level_info"] }
 parking_lot = "0.13.0"
+rmcp = { git = "https://github.com/modelcontextprotocol/rust-sdk", default-features = false, features = ["macros", "server", "transport-streamable-http-server"] }
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = { version = "1.0.154", features = ["float_roundtrip"] }
 serde_path_to_error = "0.1.20"
@@ -30,7 +33,13 @@ axum = { git = "https://github.com/tokio-rs/axum" }
 
 env_logger = { git = "https://github.com/rust-cli/env_logger" }
 
+futures = { git = "https://github.com/yhx-12243/futures-rs", branch = "0.3" }
+futures-channel = { git = "https://github.com/yhx-12243/futures-rs", branch = "0.3" }
 futures-core = { git = "https://github.com/yhx-12243/futures-rs", branch = "0.3" }
+futures-executor = { git = "https://github.com/yhx-12243/futures-rs", branch = "0.3" }
+futures-io = { git = "https://github.com/yhx-12243/futures-rs", branch = "0.3" }
+futures-macro = { git = "https://github.com/yhx-12243/futures-rs", branch = "0.3" }
+futures-sink = { git = "https://github.com/yhx-12243/futures-rs", branch = "0.3" }
 futures-task = { git = "https://github.com/yhx-12243/futures-rs", branch = "0.3" }
 futures-util = { git = "https://github.com/yhx-12243/futures-rs", branch = "0.3" }
 

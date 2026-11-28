@@ -78,6 +78,15 @@ test('当前角色做完了（happy）或 20 秒没动静，别的 AI 的事件�
   assert.equal(eventTarget({ ...base, currentPose: null, currentAge: null }), 'gpt')   // 还没收到过她的状态
 })
 
+test('当前角色被打断或出错停下（Stop + surprised / oops），换了模型的新角色马上接手；工具出错（不带 Stop）照样算忙', () => {
+  const base = { eventId: 'deepseek', foregroundId: null, followApps: true, followEvents: true, characters: [...characters, 'deepseek'] }
+  for (const pose of ['surprised', 'oops']) {
+    assert.equal(eventTarget({ ...base, currentPose: pose, currentEvent: 'Stop', currentAge: 1 }), 'deepseek', pose)
+  }
+  assert.equal(eventSkip({ ...base, currentPose: 'oops', currentEvent: 'PostToolUse', currentAge: 1 }), 'current-busy')
+  assert.equal(eventSkip({ ...base, currentPose: 'oops', currentAge: 1 }), 'current-busy')   // 外壳没传事件名（旧版 / Windows）：和以前一样
+})
+
 test('跳过原因分得清：前台 AI 优先 / 当前角色在忙 / 关了跟随', () => {
   const base = { eventId: 'gpt', followApps: true, followEvents: true, characters }
   assert.equal(eventSkip({ ...base, foregroundId: 'claude' }), 'front-ai')

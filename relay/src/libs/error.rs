@@ -49,6 +49,20 @@ pub fn serialize_err(mut err: &DynStdError) -> Vec<u8> {
     buf
 }
 
+pub gen fn serialize_err_value(mut err: &DynStdError) -> (String, String) {
+    loop {
+        yield (
+            #[cfg(feature = "build-std")]
+            err.type_name().to_owned(),
+            #[cfg(not(feature = "build-std"))]
+            String::new(),
+            err.to_string(),
+        );
+        let Some(e) = grad_source(err) else { break };
+        err = e;
+    }
+}
+
 #[repr(transparent)]
 struct TupleError(DynStdError);
 

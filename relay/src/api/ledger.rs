@@ -12,6 +12,7 @@ use std::{
 use axum::Extension;
 use compact_str::CompactString;
 use http::StatusCode;
+use rmcp::schemars;
 use serde::{Deserialize, Serialize};
 use serde_json::{Deserializer as JDeserializer, Serializer as JSerializer};
 
@@ -20,21 +21,32 @@ use crate::libs::{
     dir,
     request::JsonReqult,
     response::JkmxJsonResponse,
+    schemars::nullable_string,
     serde::{de_fixed_ascii_str, ser_fixed_ascii_str},
     util::{get_millis, hex_digit},
     validate::check_id,
 };
 
-#[derive_const(Deserialize)]
+#[derive_const(Deserialize, schemars::JsonSchema)]
 pub struct LedgerRequest {
+    /// 接入名（比如 `codex`、`claude-hooks`），记在事件目录（Application Support/CrossPet/events）的 `<name>.jsonl`；
+    /// 只能是 1～24 个字母、数字、`-`、`_`，否则返回 400。
     name: CompactString,
+    /// 事件名。
     ev: CompactString,
+    /// 工具名，没有就是空字符串。
     tool: CompactString,
+    /// 会话 id。不落盘原文，只记它哈希后的 8 位十六进制。
     sid: CompactString,
+    /// 处理结果：`shown`（演了）、`dropped`（被丢掉）、`error`（出错）。
     result: CompactString,
+    /// 补充说明：演了什么（比如 `deepseek happy`），或者被哪条规则丢掉（比如 `turn-finished`）。
     detail: CompactString,
+    /// 事件带不带轮次 id（`turn_id`）。不传当作 `false`。
     #[serde(default)]
     turn: bool,
+    /// 哪个客户端（比如 `claude-cli`、`codex`），不传或为 `null` 就不记这一项。
+    #[schemars(schema_with = "nullable_string")]
     client: Option<CompactString>,
 }
 

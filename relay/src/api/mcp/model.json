@@ -1,0 +1,5 @@
+{
+	"$schema": "https://json-schema.org/draft/2020-12/schema",
+	"description": "这个会话之前记着的模型名；没记过是空字符串",
+	"type": "string"
+}

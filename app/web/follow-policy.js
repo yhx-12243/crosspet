@@ -4,9 +4,12 @@
   const BUSY_HOLD = 20
   // 这些姿态说明她这轮没在干活（空闲、睡着、做完了、道别），别人可以接手
   const RESTING = ['idle', 'sleeping', 'happy', 'proud', 'bye']
+  // 带着 Stop 时也是这轮结束了：出错停下（StopFailure）、被你打断（Interrupt）。
+  // 不带 Stop 的 oops 是工具出错，AI 还会接着干，照样算忙
+  const ENDED_ON_STOP = ['oops', 'surprised']
 
-  function currentBusy({ currentPose, currentAge }) {
-    return !!currentPose && !RESTING.includes(currentPose) && typeof currentAge === 'number' && currentAge < BUSY_HOLD
+  function currentBusy({ currentPose, currentEvent, currentAge }) {
+    return !!currentPose && !RESTING.includes(currentPose) && !(currentEvent === 'Stop' && ENDED_ON_STOP.includes(currentPose)) && typeof currentAge === 'number' && currentAge < BUSY_HOLD
   }
 
   // 不换的原因（日志用），可以换就返回 null

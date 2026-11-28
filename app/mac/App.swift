@@ -87,6 +87,7 @@ final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate {
 
     // 显示层级 用的
     var lastPose: [String: (pose: String, at: Date)] = [:]   // 各角色最近一次状态（判断 AI 在不在干活）
+    var lastEvent: [String: String] = [:]   // 各角色最近一次状态的事件名（打断 / 出错停下是 Stop + surprised / oops，follow-policy.js 认它）
 
     // 贴边 用的
     var dock: String?            // "left" / "right"

@@ -1,0 +1,6 @@
+{
+	"$schema": "https://json-schema.org/draft/2020-12/schema",
+	"format": "uint",
+	"description": "这次改之前，这一轮已经用了几次工具",
+	"type": "integer"
+}

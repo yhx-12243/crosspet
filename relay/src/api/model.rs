@@ -9,6 +9,7 @@ use axum::Extension;
 use compact_str::CompactString;
 use hashbrown::{HashMap, hash_map::Entry};
 use http::StatusCode;
+use rmcp::schemars;
 use serde::{Deserialize, Serialize};
 
 use crate::libs::{
@@ -24,11 +25,14 @@ use crate::libs::{
 #[derive_const(Deserialize, Serialize)]
 struct Model(u128, CompactString);
 
-#[derive_const(Deserialize)]
+#[derive_const(Deserialize, schemars::JsonSchema)]
 pub struct ModelRequest {
+    /// 宿主名，记在 `<host>-models.json`；只能是 1～24 个字母、数字、`-`、`_`，否则返回 400。
     host: CompactString,
+    /// 会话 id。不传就是空字符串，没有会话 id 的宿主共用这一条。
     #[serde(default)]
     sid: CompactString,
+    /// 这次事件里的模型名。非空时记下（覆盖旧的）；不传或为空时只查不写。
     #[serde(default)]
     model: CompactString,
 }

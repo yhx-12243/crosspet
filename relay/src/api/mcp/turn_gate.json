@@ -1,0 +1,16 @@
+{
+	"$schema": "https://json-schema.org/draft/2020-12/schema",
+	"items": false,
+	"minItems": 2,
+	"prefixItems": [
+		{
+			"description": "这条事件要不要演：false 表示它属于已经结束的轮次（或已经结束的子任务），钩子应当丢掉它",
+			"type": "boolean"
+		},
+		{
+			"description": "工具计数所属的主轮次 id：子任务返回它所属的主轮次，账本里还没有轮次时返回请求里的 tid",
+			"type": "string"
+		}
+	],
+	"type": "array"
+}

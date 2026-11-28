@@ -25,6 +25,7 @@ extension App {
                 if kind == "state", let state = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
                    let pose = state["pose"] as? String {
                     lastPose[id] = (pose, stamp)
+                    lastEvent[id] = state["event"] as? String ?? ""
                     // 终端里的 AI 没有独立的前台 App：跟随最近一条正在工作的事件。
                     if id != "current", pose != "idle", pose != "sleeping",
                        let ts = state["ts"] as? Double, Date().timeIntervalSince1970 - ts < 30, ts > latestActive.ts {
@@ -89,6 +90,7 @@ extension App {
         let input: [String: Any] = ["eventId": id, "foregroundId": foregroundId as Any? ?? NSNull(),
                                     "followApps": apps, "followEvents": events, "characters": characterIds, "multiPets": multiPetsOn,
                                     "currentPose": mine?.pose as Any? ?? NSNull(),
+                                    "currentEvent": currentAt.flatMap { lastEvent[$0] } as Any? ?? NSNull(),
                                     "currentAge": mine.map { Date().timeIntervalSince($0.at) } as Any? ?? NSNull()]
         guard let data = try? JSONSerialization.data(withJSONObject: input), let json = String(data: data, encoding: .utf8) else { return }
         web.evaluateJavaScript("FollowPolicy.eventSkip(\(json)) || 'ok'") { [weak self] result, _ in

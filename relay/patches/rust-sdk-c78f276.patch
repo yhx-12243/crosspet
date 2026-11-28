@@ -1,0 +1,742 @@
+diff --git a/crates/rmcp/Cargo.toml b/crates/rmcp/Cargo.toml
+index dbb9134..2b3d072 100644
+--- a/crates/rmcp/Cargo.toml
++++ b/crates/rmcp/Cargo.toml
+@@ -21,7 +21,6 @@ features = [
+   "auth-client-credentials-jwt",
+   "auth-enterprise-managed",
+   "base64",
+-  "chrono",
+   "client",
+   "client-side-sse",
+   "elicitation",
+@@ -48,7 +47,6 @@ features = [
+ rustdoc-args = ["--cfg", "docsrs"]
+ 
+ [dependencies]
+-async-trait = { version = "0.1.89", optional = true }
+ serde = { version = "1.0", features = ["derive", "rc"] }
+ serde_json = "1.0"
+ thiserror = "2"
+@@ -123,9 +121,7 @@ hyper-util = { version = "0.1", features = ["tokio"], optional = true }
+ 
+ # macro
+ rmcp-macros = { workspace = true, optional = true }
+-# timestamps; `chrono` only backs the optional chrono-typed builder methods
+-jiff = { version = "1", default-features = false, features = ["std"] }
+-chrono = { version = "0.4.38", optional = true, default-features = false, features = ["alloc"] }
++humantime = "2.0.0"
+ 
+ # the stdio pipe transport reopens `/proc/self/fd` with `O_NONBLOCK`;
+ # the child process transport sends `SIGTERM` during graceful shutdown
+@@ -136,7 +132,7 @@ libc = "0.2"
+ windows-sys = { version = "0.61", features = ["Win32_Foundation"], optional = true }
+ 
+ [features]
+-default = ["base64", "chrono", "macros", "server"]
++default = ["base64", "macros", "server"]
+ local = ["rmcp-macros?/local"]
+ client = ["dep:tokio-stream"]
+ server = ["transport-async-rw", "schemars", "dep:pastey", "uuid"]
+@@ -205,17 +201,14 @@ transport-streamable-http-server = [
+ ]
+ transport-streamable-http-server-session = [
+   "transport-async-rw",
+-  "dep:async-trait",
+   "dep:tokio-stream",
+ ]
+ # transport-ws = ["transport-io", "dep:tokio-tungstenite"]
+ tower = ["dep:tower-service"]
+-auth = ["dep:async-trait", "dep:oauth2", "__reqwest", "dep:url"]
++auth = ["dep:oauth2", "__reqwest", "dep:url"]
+ auth-client-credentials-jwt = ["auth", "dep:jsonwebtoken", "uuid"]
+ auth-enterprise-managed = ["auth", "base64"]
+ schemars = ["dep:schemars"]
+-# `chrono::DateTime` arguments for the `Annotations` builders, plus schemars chrono support
+-chrono = ["dep:chrono", "schemars?/chrono04"]
+ 
+ [dev-dependencies]
+ tokio = { version = "1", features = ["full", "test-util"] }
+diff --git a/crates/rmcp/src/lib.rs b/crates/rmcp/src/lib.rs
+index fbf21ef..9ce1fc7 100644
+--- a/crates/rmcp/src/lib.rs
++++ b/crates/rmcp/src/lib.rs
+@@ -1,6 +1,7 @@
+ #![cfg_attr(docsrs, feature(doc_cfg))]
+ #![cfg_attr(docsrs, allow(unused_attributes))]
+ #![doc = include_str!("../README.md")]
++#![feature(impl_trait_in_assoc_type)]
+ 
+ mod error;
+ pub use error::{ErrorData, RmcpError};
+diff --git a/crates/rmcp/src/model/annotated.rs b/crates/rmcp/src/model/annotated.rs
+index 1077241..9a5a76b 100644
+--- a/crates/rmcp/src/model/annotated.rs
++++ b/crates/rmcp/src/model/annotated.rs
+@@ -3,8 +3,8 @@
+ //! The `Annotations` struct carries optional hints about audience, priority, and freshness.
+ //! Individual content/resource types embed `annotations: Option<Annotations>` directly.
+ 
+-#[cfg(feature = "chrono")]
+-use chrono::{DateTime, Utc};
++use std::time::SystemTime;
++
+ use serde::{Deserialize, Serialize};
+ 
+ use super::Role;
+@@ -34,16 +34,14 @@ impl Annotations {
+     /// # Panics
+     ///
+     /// Panics if `priority` is not in the inclusive range `0.0..=1.0`.
+-    #[cfg(feature = "chrono")]
+-    #[cfg_attr(docsrs, doc(cfg(feature = "chrono")))]
+-    pub fn for_resource(priority: f32, timestamp: DateTime<Utc>) -> Self {
++    pub fn for_resource(priority: f32, timestamp: SystemTime) -> Self {
+         assert!(
+             (0.0..=1.0).contains(&priority),
+             "Priority {priority} must be between 0.0 and 1.0"
+         );
+         Self {
+             priority: Some(priority),
+-            last_modified: Some(timestamp.to_rfc3339()),
++            last_modified: Some(crate::time::rfc3339(timestamp)),
+             audience: None,
+         }
+     }
+@@ -59,10 +57,8 @@ impl Annotations {
+     }
+ 
+     /// Sets `lastModified` from a typed timestamp, serialized as RFC 3339.
+-    #[cfg(feature = "chrono")]
+-    #[cfg_attr(docsrs, doc(cfg(feature = "chrono")))]
+-    pub fn with_timestamp(mut self, timestamp: DateTime<Utc>) -> Self {
+-        self.last_modified = Some(timestamp.to_rfc3339());
++    pub fn with_timestamp(mut self, timestamp: SystemTime) -> Self {
++        self.last_modified = Some(crate::time::rfc3339(timestamp));
+         self
+     }
+ 
+diff --git a/crates/rmcp/src/model/extension.rs b/crates/rmcp/src/model/extension.rs
+index 039fdf2..1af838c 100644
+--- a/crates/rmcp/src/model/extension.rs
++++ b/crates/rmcp/src/model/extension.rs
+@@ -275,7 +275,28 @@ impl Extensions {
+ 
+ impl fmt::Debug for Extensions {
+     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+-        f.debug_struct("Extensions").finish()
++        f.write_str("Extensions")?;
++        if let Some(ref m) = self.map {
++            f.write_str(" { ")?;
++            let mut n = m.len();
++            if let Some(v) = self.get::<super::meta::MetaObject>() {
++                write!(f, "meta: {v:?}, ")?;
++                n -= 1;
++            }
++            if let Some(v) = self.get::<super::meta::RequestMetaObject>() {
++                write!(f, "request_meta: {v:?}, ")?;
++                n -= 1;
++            }
++            if let Some(v) = self.get::<super::meta::NotificationMetaObject>() {
++                write!(f, "notification_meta: {v:?}, ")?;
++                n -= 1;
++            }
++            if n != 0 {
++                write!(f, "...<{} entries> ", n)?;
++            }
++            f.write_str("}")?;
++        }
++        Ok(())
+     }
+ }
+ 
+diff --git a/crates/rmcp/src/task_manager.rs b/crates/rmcp/src/task_manager.rs
+index 9ef116b..28f152c 100644
+--- a/crates/rmcp/src/task_manager.rs
++++ b/crates/rmcp/src/task_manager.rs
+@@ -21,7 +21,7 @@ use std::{
+     collections::HashMap,
+     pin::Pin,
+     sync::{Arc, Mutex},
+-    time::Instant,
++    time::{Instant, SystemTime},
+ };
+ 
+ use futures::Future;
+diff --git a/crates/rmcp/src/time.rs b/crates/rmcp/src/time.rs
+index 2f10a1e..e8794fa 100644
+--- a/crates/rmcp/src/time.rs
++++ b/crates/rmcp/src/time.rs
+@@ -3,36 +3,34 @@
+ //! These keep the exact output that rmcp has always produced, so switching the
+ //! underlying date-time library does not change any timestamp or message text.
+ 
+-use jiff::{Timestamp, fmt::temporal::DateTimePrinter, tz::Offset};
++use std::time::SystemTime;
+ 
+ /// The current time as an RFC 3339 string, for example
+ /// `2025-01-12T15:00:58.123+00:00`.
+ pub(crate) fn now_rfc3339() -> String {
+-    rfc3339(Timestamp::now())
++    rfc3339(SystemTime::now())
+ }
+ 
+ /// Milliseconds since the Unix epoch.
+ #[cfg(feature = "request-state")]
+ pub(crate) fn now_unix_millis() -> i64 {
+-    Timestamp::now().as_millisecond()
++    SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).unwrap().as_millis().cast_signed()
+ }
+ 
+ /// Formats `timestamp` in UTC with a `+00:00` offset and 0, 3, 6 or 9
+ /// fractional digits, whichever is the shortest that is exact.
+-fn rfc3339(timestamp: Timestamp) -> String {
+-    let nanos = timestamp.subsec_nanosecond();
+-    let digits = if nanos == 0 {
+-        0
++pub(crate) fn rfc3339(timestamp: SystemTime) -> String {
++    let nanos = timestamp.duration_since(SystemTime::UNIX_EPOCH).unwrap().subsec_nanos();
++    let time = if nanos == 0 {
++        humantime::format_rfc3339_seconds(timestamp)
+     } else if nanos % 1_000_000 == 0 {
+-        3
++        humantime::format_rfc3339_millis(timestamp)
+     } else if nanos % 1_000 == 0 {
+-        6
++        humantime::format_rfc3339_micros(timestamp)
+     } else {
+-        9
++        humantime::format_rfc3339_nanos(timestamp)
+     };
+-    DateTimePrinter::new()
+-        .precision(Some(digits))
+-        .timestamp_with_offset_to_string(&timestamp, Offset::UTC)
++    time.to_string()
+ }
+ 
+ /// Displays a duration in ISO 8601 form, such as `PT30S` or `PT1.5S`.
+diff --git a/crates/rmcp/src/transport/streamable_http_server/session.rs b/crates/rmcp/src/transport/streamable_http_server/session.rs
+index ea2e85b..5605cb5 100644
+--- a/crates/rmcp/src/transport/streamable_http_server/session.rs
++++ b/crates/rmcp/src/transport/streamable_http_server/session.rs
+@@ -30,8 +30,6 @@ use crate::{
+     model::{ClientJsonRpcMessage, ServerJsonRpcMessage},
+ };
+ 
+-pub mod local;
+-pub mod never;
+ pub mod store;
+ 
+ pub use store::{
+@@ -166,9 +164,4 @@ pub trait SessionManager: Send + Sync + 'static {
+     ) -> impl Future<Output = Result<RestoreOutcome<Self::Transport>, Self::Error>> + Send {
+         futures::future::ready(Ok(RestoreOutcome::NotSupported))
+     }
+-
+-    /// Return the shared event store used for resumable SSE streams.
+-    fn event_store(&self) -> Option<Arc<dyn EventStore>> {
+-        None
+-    }
+ }
+diff --git a/crates/rmcp/src/transport/streamable_http_server/session/store.rs b/crates/rmcp/src/transport/streamable_http_server/session/store.rs
+index 8b65620..d186d0c 100644
+--- a/crates/rmcp/src/transport/streamable_http_server/session/store.rs
++++ b/crates/rmcp/src/transport/streamable_http_server/session/store.rs
+@@ -24,7 +24,6 @@ pub type EventStoreError = Box<dyn std::error::Error + Send + Sync + 'static>;
+ /// server instances. Event IDs must be globally unique across all streams, and
+ /// events must be committed before [`EventStore::store_event`] returns so the
+ /// returned ID is safe to send to a client.
+-#[async_trait::async_trait]
+ pub trait EventStore: Send + Sync + 'static {
+     /// Persist an event and return the opaque ID clients should receive.
+     ///
+@@ -51,12 +50,6 @@ pub trait EventStore: Send + Sync + 'static {
+     ) -> Result<EventStream, EventStoreError>;
+ }
+ 
+-impl std::fmt::Debug for dyn EventStore {
+-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+-        f.write_str("<EventStore>")
+-    }
+-}
+-
+ /// State persisted to an external store for cross-instance session recovery.
+ ///
+ /// When a client reconnects to a different server instance, the new instance
+@@ -111,7 +104,6 @@ pub type SessionStoreError = Box<dyn std::error::Error + Send + Sync + 'static>;
+ ///     }
+ /// }
+ /// ```
+-#[async_trait::async_trait]
+ pub trait SessionStore: Send + Sync + 'static {
+     /// Load session state for the given `session_id`.
+     ///
+diff --git a/crates/rmcp/src/transport/streamable_http_server/tower.rs b/crates/rmcp/src/transport/streamable_http_server/tower.rs
+index 35f0ecf..d64015e 100644
+--- a/crates/rmcp/src/transport/streamable_http_server/tower.rs
++++ b/crates/rmcp/src/transport/streamable_http_server/tower.rs
+@@ -196,10 +196,10 @@ mod media_type_parsing_tests {
+     }
+ }
+ 
+-struct ErrorResponse(Box<BoxResponse>);
++pub struct ErrorResponse(pub Box<BoxResponse>);
+ 
+ impl ErrorResponse {
+-    fn into_response(self) -> BoxResponse {
++    pub fn into_response(self) -> BoxResponse {
+         *self.0
+     }
+ }
+@@ -292,7 +292,7 @@ pub struct StreamableHttpServerConfig {
+     ///     ..Default::default()
+     /// };
+     /// ```
+-    pub session_store: Option<Arc<dyn SessionStore>>,
++    // pub session_store: Option<Arc<dyn SessionStore>>,
+     /// Maximum POST request body size in bytes.
+     ///
+     /// Enforced while streaming the body, independent of `Content-Length`,
+@@ -327,12 +327,6 @@ pub struct StreamableHttpServerConfig {
+     pub stateless_protocol_metadata_required: bool,
+ }
+ 
+-impl std::fmt::Debug for dyn SessionStore {
+-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+-        f.write_str("<SessionStore>")
+-    }
+-}
+-
+ impl Default for StreamableHttpServerConfig {
+     fn default() -> Self {
+         Self {
+@@ -344,7 +338,7 @@ impl Default for StreamableHttpServerConfig {
+             allowed_hosts: vec!["localhost".into(), "127.0.0.1".into(), "::1".into()],
+             allowed_origins: vec![],
+             validate_empty_origin_allowlist: false,
+-            session_store: None,
++            // session_store: None,
+             max_request_body_bytes: DEFAULT_MAX_REQUEST_BODY_BYTES,
+             stateless_protocol_metadata_required: false,
+         }
+@@ -595,21 +589,6 @@ fn method_not_allowed_response() -> BoxResponse {
+         .expect("valid response")
+ }
+ 
+-async fn persist_and_forward_event(
+-    event_store: &dyn EventStore,
+-    stream_id: &str,
+-    mut event: ServerSseMessage,
+-    output: &mut Option<tokio::sync::mpsc::Sender<ServerSseMessage>>,
+-) -> Result<(), EventStoreError> {
+-    event.event_id = Some(event_store.store_event(stream_id, &event).await?);
+-    if let Some(sender) = output
+-        && sender.send(event).await.is_err()
+-    {
+-        *output = None;
+-    }
+-    Ok(())
+-}
+-
+ fn invalid_request_jsonrpc_response(
+     id: Option<RequestId>,
+     message: impl Into<Cow<'static, str>>,
+@@ -1557,98 +1536,23 @@ where
+         config: StreamableHttpServerConfig,
+     ) -> Self {
+         warn_on_portless_allowed_origins(&config.allowed_origins);
+-        let pending_restores = config
+-            .session_store
+-            .is_some()
+-            .then(|| Arc::new(tokio::sync::RwLock::new(HashMap::new())));
+         Self {
+             config,
+             session_manager,
+             service_factory: Arc::new(service_factory),
+-            pending_restores,
++            pending_restores: None,
+         }
+     }
+     fn get_service(&self) -> Result<S, std::io::Error> {
+         (self.service_factory)()
+     }
+ 
+-    fn persisted_stateless_stream(
+-        &self,
+-        first: Option<ServerJsonRpcMessage>,
+-        mut receiver: tokio::sync::mpsc::Receiver<ServerJsonRpcMessage>,
+-        request_ct: CancellationToken,
+-        event_store: Arc<dyn EventStore>,
+-    ) -> ReceiverStream<ServerSseMessage> {
+-        let (sender, output) = tokio::sync::mpsc::channel(STATELESS_STREAM_CHANNEL_CAPACITY);
+-        let stream_id = uuid::Uuid::new_v4().to_string();
+-        let retry = self.config.sse_retry;
+-        let server_ct = self.config.cancellation_token.child_token();
+-
+-        tokio::spawn(async move {
+-            let mut sender = Some(sender);
+-            if let Some(retry) = retry
+-                && let Err(error) = persist_and_forward_event(
+-                    event_store.as_ref(),
+-                    &stream_id,
+-                    ServerSseMessage::retry(retry),
+-                    &mut sender,
+-                )
+-                .await
+-            {
+-                tracing::error!(%stream_id, %error, "failed to persist SSE priming event");
+-                request_ct.cancel();
+-                return;
+-            }
+-
+-            let mut first = first;
+-            loop {
+-                let message = if let Some(message) = first.take() {
+-                    Some(message)
+-                } else {
+-                    tokio::select! {
+-                        message = receiver.recv() => message,
+-                        _ = server_ct.cancelled() => {
+-                            request_ct.cancel();
+-                            None
+-                        }
+-                    }
+-                };
+-                let Some(message) = message else {
+-                    break;
+-                };
+-                tracing::trace!(?message);
+-                if let Err(error) = persist_and_forward_event(
+-                    event_store.as_ref(),
+-                    &stream_id,
+-                    ServerSseMessage::from_message(message),
+-                    &mut sender,
+-                )
+-                .await
+-                {
+-                    tracing::error!(%stream_id, %error, "failed to persist SSE event");
+-                    request_ct.cancel();
+-                    break;
+-                }
+-            }
+-        });
+-
+-        ReceiverStream::new(output)
+-    }
+-
+     fn stateless_sse_response(
+         &self,
+         first: Option<ServerJsonRpcMessage>,
+         receiver: tokio::sync::mpsc::Receiver<ServerJsonRpcMessage>,
+         request_ct: CancellationToken,
+     ) -> BoxResponse {
+-        if let Some(event_store) = self.session_manager.event_store() {
+-            let stream = self.persisted_stateless_stream(first, receiver, request_ct, event_store);
+-            sse_stream_response(
+-                stream,
+-                self.config.sse_keep_alive,
+-                self.config.cancellation_token.child_token(),
+-            )
+-        } else {
+             let stream = futures::stream::iter(first)
+                 .chain(ReceiverStream::new(receiver))
+                 .map(|message| {
+@@ -1660,7 +1564,6 @@ where
+                 self.config.sse_keep_alive,
+                 self.config.cancellation_token.child_token(),
+             )
+-        }
+     }
+ 
+     // The HTTP status must be known before opening an SSE stream.
+@@ -1809,149 +1712,9 @@ where
+         S: crate::ServerHandler + Send + 'static,
+         M: SessionManager,
+     {
+-        // Both fields are Some iff a session store is configured.
+-        let (Some(pending_restores), Some(store)) =
+-            (&self.pending_restores, &self.config.session_store)
+-        else {
+-            return Ok(false);
+-        };
+-
+-        // Serialize concurrent restores for the same session ID.
+-        // Write-lock once: if another task is already restoring, subscribe and wait;
+-        // otherwise, register ourselves as the restoring task.
+-        // Channel value: None = in progress, Some(true) = restored, Some(false) = not found/failed.
+-        let (watch_tx, _watch_rx) = tokio::sync::watch::channel(None::<bool>);
+-        {
+-            let mut pending = pending_restores.write().await;
+-            if let Some(tx) = pending.get(session_id) {
+-                let mut rx = tx.subscribe();
+-                drop(pending);
+-                // Wait for the restore to finish, then propagate the outcome.
+-                let result = rx
+-                    .wait_for(|r| r.is_some())
+-                    .await
+-                    .map(|r| r.unwrap_or(false))
+-                    .unwrap_or(false);
+-                return Ok(result);
+-            }
+-            pending.insert(session_id.clone(), watch_tx.clone());
+-        }
+-
+-        // Guard: signals waiters and cleans up the map entry on drop
+-        let mut guard = PendingRestoreGuard {
+-            pending_restores: pending_restores.clone(),
+-            session_id: session_id.clone(),
+-            watch_tx: watch_tx.clone(),
+-            result: false,
+-        };
+-
+-        // --- Step 3: load from external store ---
+-        let state = match store.load(session_id.as_ref()).await {
+-            Ok(Some(s)) => s,
+-            Ok(None) => {
+-                return Ok(false);
+-            }
+-            Err(e) => {
+-                tracing::error!(
+-                    session_id = session_id.as_ref(),
+-                    error = %e,
+-                    "session store load failed during restore"
+-                );
+-                return Err(std::io::Error::other(e));
+-            }
+-        };
+-
+-        // --- Step 4: ask the session manager to allocate an in-memory worker ---
+-        let transport = match self
+-            .session_manager
+-            .restore_session(session_id.clone())
+-            .await
+-            .map_err(|e| std::io::Error::other(e.to_string()))
+-        {
+-            Ok(RestoreOutcome::Restored(t)) => t,
+-            Ok(RestoreOutcome::AlreadyPresent) => {
+-                // Invariant violation: pending_restores ensures only one task can call
+-                // restore_session per session ID, so AlreadyPresent is impossible here.
+-                return Err(std::io::Error::other(
+-                    "restore_session returned AlreadyPresent unexpectedly; session manager might have modified the session store outside of the restore_session API",
+-                ));
+-            }
+-            Ok(RestoreOutcome::NotSupported) => {
+-                return Ok(false);
+-            }
+-            Err(e) => {
+-                return Err(e);
+-            }
+-        };
+-
+-        // --- Step 5: replay the MCP initialize handshake ---
+-        let service = match self.get_service() {
+-            Ok(s) => s,
+-            Err(e) => {
+-                return Err(e);
+-            }
+-        };
+-
+-        // `serve_server` requires both the `initialize` request and the
+-        // `notifications/initialized` notification before transitioning to
+-        // the running state — we must send both before returning.
+-        let mut restore_init = ClientJsonRpcMessage::request(
+-            ClientRequest::InitializeRequest(InitializeRequest {
+-                params: state.initialize_params,
+-                ..Default::default()
+-            }),
+-            crate::model::NumberOrString::Number(0),
+-        );
+-        restore_init.insert_extension(parts.clone());
+-        restore_init.insert_extension(SessionRestoreMarker {
+-            id: session_id.clone(),
+-        });
+-        let mut restore_initialized = ClientJsonRpcMessage::notification(
+-            ClientNotification::InitializedNotification(InitializedNotification {
+-                ..Default::default()
+-            }),
+-        );
+-        restore_initialized.insert_extension(parts.clone());
+-        restore_initialized.insert_extension(SessionRestoreMarker {
+-            id: session_id.clone(),
+-        });
+-        // Signal from the spawned task once serve_server finishes initialising.
+-        let (init_done_tx, init_done_rx) = tokio::sync::oneshot::channel::<()>();
+-
+-        Self::spawn_session_worker(
+-            self.session_manager.clone(),
+-            session_id.clone(),
+-            service,
+-            transport,
+-            Some(init_done_tx),
+-            self.config.cancellation_token.child_token(),
+-        );
+-
+-        self.session_manager
+-            .initialize_session(session_id, restore_init)
+-            .await
+-            .map_err(|e| std::io::Error::other(e.to_string()))?;
+-
+-        self.session_manager
+-            .accept_message(session_id, restore_initialized)
+-            .await
+-            .map_err(|e| std::io::Error::other(e.to_string()))?;
+-
+-        if init_done_rx.await.is_err() {
+-            return Err(std::io::Error::other(
+-                "serve_server initialization failed during restore",
+-            ));
+-        }
+-
+-        // Restore complete — wake any waiting concurrent requests.
+-        guard.result = true;
+-
+-        tracing::debug!(
+-            session_id = session_id.as_ref(),
+-            "session restored from external store"
+-        );
+-        Ok(true)
++        Ok(false)
+     }
++
+     pub async fn handle<B>(&self, request: Request<B>) -> Response<BoxBody<Bytes, Infallible>>
+     where
+         B: Body + Send + 'static,
+@@ -1963,17 +1726,10 @@ where
+             return response.into_response();
+         }
+         let method = request.method().clone();
+-        let supports_stateless_replay = self.session_manager.event_store().is_some();
+-        let allowed_methods = match (self.config.legacy_session_mode, supports_stateless_replay) {
+-            (true, _) => "GET, POST, DELETE",
+-            (false, true) => "GET, POST",
+-            (false, false) => "POST",
+-        };
++        let allowed_methods = if self.config.legacy_session_mode { "GET, POST, DELETE" } else { "POST" };
+         let result = match method {
+             Method::POST => self.handle_post(request).await,
+-            Method::GET if self.config.legacy_session_mode || supports_stateless_replay => {
+-                self.handle_get(request).await
+-            }
++            Method::GET if self.config.legacy_session_mode => self.handle_get(request).await,
+             Method::DELETE if self.config.legacy_session_mode => self.handle_delete(request).await,
+             _ => {
+                 // Handle other methods or return an error
+@@ -2012,28 +1768,7 @@ where
+         let request_uses_legacy_protocol = is_legacy_request(None, request.headers())?;
+         let legacy_request = self.config.legacy_session_mode && request_uses_legacy_protocol;
+         if !legacy_request {
+-            let Some(last_event_id) = request
+-                .headers()
+-                .get(HEADER_LAST_EVENT_ID)
+-                .and_then(|value| value.to_str().ok())
+-            else {
+-                return Ok(method_not_allowed_response());
+-            };
+-            let Some(event_store) = self.session_manager.event_store() else {
+-                return Ok(method_not_allowed_response());
+-            };
+-            let stream = match event_store.replay_events_after(last_event_id).await {
+-                Ok(stream) => stream,
+-                Err(error) => {
+-                    tracing::warn!(%error, "stateless SSE resume failed, returning empty stream");
+-                    Box::pin(futures::stream::empty())
+-                }
+-            };
+-            return Ok(sse_stream_response(
+-                stream,
+-                self.config.sse_keep_alive,
+-                self.config.cancellation_token.child_token(),
+-            ));
++            return Ok(method_not_allowed_response());
+         }
+         // check session id
+         let session_id = request
+@@ -2108,11 +1843,7 @@ where
+             .await
+             .map_err(internal_error_response("create standalone stream"))?;
+         let stream = if let Some(retry) = self.config.sse_retry {
+-            let priming = if self.session_manager.event_store().is_some() {
+-                ServerSseMessage::retry(retry)
+-            } else {
+-                ServerSseMessage::priming("0", retry)
+-            };
++            let priming = ServerSseMessage::priming("0", retry);
+             futures::stream::once(async move { priming })
+                 .chain(stream)
+                 .left_stream()
+@@ -2126,7 +1857,7 @@ where
+         ))
+     }
+ 
+-    async fn handle_post<B>(&self, request: Request<B>) -> HttpResult<BoxResponse>
++    pub async fn handle_post<B>(&self, request: Request<B>) -> HttpResult<BoxResponse>
+     where
+         B: Body + Send + 'static,
+         B::Error: Display,
+@@ -2174,6 +1905,7 @@ where
+             Ok(message) => message,
+             Err(response) => return Ok(response),
+         };
++        tracing::debug!("{message:?}");
+ 
+         let use_session =
+             self.config.legacy_session_mode && is_legacy_request(Some(&message), &part.headers)?;
+@@ -2284,7 +2016,7 @@ where
+                 validate_standard_headers(&part.headers, &message, |name| self.tool_schema(name))?;
+                 // Capture init params for external store persistence before
+                 // extensions are injected (which would require Clone).
+-                let stored_init_params = match &mut message {
++                match &mut message {
+                     ClientJsonRpcMessage::Request(req) => {
+                         let ClientRequest::InitializeRequest(init_req) = &req.request else {
+                             return Err(session_id_required_response().into());
+@@ -2295,14 +2027,8 @@ where
+                             init_req.params.protocol_version.as_str(),
+                             Some(req.id.clone()),
+                         )?;
+-                        let stored_init_params = self
+-                            .config
+-                            .session_store
+-                            .as_ref()
+-                            .map(|_| init_req.params.clone());
+                         // inject request part to extensions
+                         req.request.extensions_mut().insert(part);
+-                        stored_init_params
+                     }
+                     _ => {
+                         return Err(session_id_required_response().into());
+@@ -2332,22 +2058,6 @@ where
+                     .await
+                     .map_err(internal_error_response("create stream"))?;
+                 // Persist session state to external store after a successful handshake.
+-                if let (Some(store), Some(params)) =
+-                    (&self.config.session_store, stored_init_params)
+-                {
+-                    let state = SessionState {
+-                        initialize_params: params,
+-                    };
+-                    let _ = store
+-                        .store(session_id.as_ref(), &state)
+-                        .await
+-                        .inspect_err(|e| {
+-                            tracing::warn!(
+-                                "Failed to persist session {} to store: {e}",
+-                                session_id
+-                            );
+-                        });
+-                }
+                 let stream =
+                     futures::stream::once(async move { ServerSseMessage::from_message(response) });
+                 // Prepend priming event if sse_retry configured
+@@ -2529,11 +2239,6 @@ where
+             .map_err(internal_error_response("close session"))?;
+         // Remove from external store: a DELETE means the client intentionally
+         // ends the session, so the store entry is no longer needed.
+-        if let Some(store) = &self.config.session_store {
+-            let _ = store.delete(session_id.as_ref()).await.inspect_err(|e| {
+-                tracing::warn!("Failed to delete session {} from store: {e}", session_id);
+-            });
+-        }
+         Ok(accepted_response())
+     }
+ 

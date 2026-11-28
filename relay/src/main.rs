@@ -48,18 +48,18 @@
     // fmt_arguments_from_str,
     // fmt_helpers_for_derive,
     // fmt_internals,
-    // fn_traits,
+    fn_traits,
     // format_args_nl,
     formatting_options,
     fs_home_dirs,
     // future_join,
-    // gen_blocks,
+    gen_blocks,
     // get_mut_unchecked,
     // guard_patterns,
     // half_open_range_patterns_in_slices,
     hasher_prefixfree_extras,
     hashmap_internals,
-    // impl_trait_in_assoc_type,
+    impl_trait_in_assoc_type,
     // impl_trait_in_bindings,
     // integer_cast_extras,
     integer_casts,
@@ -112,22 +112,21 @@
     try_trait_v2,
     // try_trait_v2_residual,
     // type_ascription,
-    // unboxed_closures,
+    unboxed_closures,
     // unix_send_signal,
     // unsafe_binders,
     // unsize,
     unsized_const_params,
     // yeet_expr,
-    // yield_expr,
+    yield_expr,
 )]
 #![allow(confusable_idents)]
 
 mod api;
-mod chrome;
 mod libs;
 
 fn main() -> core::io::Result<()> {
-    use axum::{Router, extract::DefaultBodyLimit};
+    use axum::{Router, extract::DefaultBodyLimit, routing::post_service};
     use hyper::server::conn;
     use hyper_util::rt::TokioIo;
     use tokio::net::UnixListener;
@@ -135,11 +134,6 @@ fn main() -> core::io::Result<()> {
     use libs::request::RouterService;
 
     libs::logger::init();
-
-    if std::env::args_os().nth(1).is_some() {
-        chrome::main();
-        return Ok(())
-    }
 
     let mut sock_path = std::env::home_dir().unwrap();
     sock_path.push(".crosspet/relay.sock");
@@ -149,8 +143,16 @@ fn main() -> core::io::Result<()> {
         std::path::Path::new(o.slice_encoded_bytes(..o.len() - 10))
     });
 
+    if std::env::args_os().nth(1).is_some() {
+        api::chrome::main();
+        return Ok(())
+    }
+
+    let mcp = api::mcp::router();
     let mut app: Router = Router::new()
-        .nest("/crosspet", api::http::router());
+        .nest("/crosspet", api::http::router())
+        .route("/mcp", post_service(mcp.use))
+        .route("/crosspet-mcp", post_service(mcp));
 
     app = app.layer(DefaultBodyLimit::disable());
 

@@ -333,7 +333,7 @@ if turn_id and turn_sid:
 seen_key = "antigravity" if character == "gemini" and len(sys.argv) > 2 else character
 relay("write", {
     "file": f"seen-{seen_key}",
-    "data": str(int(time.time())),
+    "data": int(time.time()),
 })
 
 
@@ -514,7 +514,7 @@ def tool_failed() -> bool:
 turn_key = (turn_sid, effective_turn)
 
 
-def set_turn_tools(reset = False):
+def set_turn_tools(reset=False):
     return relay("turn/tools", {
         "host": source_host,
         "turn_key": turn_key,
