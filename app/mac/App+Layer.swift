@@ -13,7 +13,8 @@ extension App {
     /// 前台是不是某个角色对应的 AI 程序（角色 character.json 的 apps，或 WorkBuddy / ZCode 这类多模型宿主）
     var frontIsAI: Bool {
         guard let front = NSWorkspace.shared.frontmostApplication?.bundleIdentifier else { return false }
-        return appToCharacter[front] != nil || hostApp(front) != nil
+        if appToCharacter[front] != nil { return true }
+        return if let host = hostApp(front) { host != "chrome" } else { false }
     }
 
     var aiActive: Bool {

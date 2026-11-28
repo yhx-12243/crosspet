@@ -46,7 +46,7 @@ pub struct LedgerRequest {
     #[serde(default)]
     turn: bool,
     /// 哪个客户端（比如 `claude-cli`、`codex`），不传或为 `null` 就不记这一项。
-    #[schemars(schema_with = "nullable_string")]
+    #[schemars(schema_with = "nullable_string", optional)]
     client: Option<CompactString>,
 }
 

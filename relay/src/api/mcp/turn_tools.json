@@ -1,6 +1,46 @@
 {
 	"$schema": "https://json-schema.org/draft/2020-12/schema",
-	"format": "uint",
-	"description": "这次改之前，这一轮已经用了几次工具",
-	"type": "integer"
+	"oneOf": [
+		{
+			"properties": {
+				"code": {
+					"const": 200
+				},
+				"result": {
+					"description": "这次改之前，这一轮已经用了几次工具",
+					"format": "uint",
+					"type": "integer"
+				}
+			},
+			"required": ["code", "result"],
+			"type": "object"
+		},
+		{
+			"properties": {
+				"code": {
+					"description": "状态码",
+					"format": "uint16",
+					"type": "integer"
+				},
+				"error": {
+					"description": "错误链",
+					"items": {
+						"description": "单个错误",
+						"items": {
+							"not": {}
+						},
+						"minItems": 2,
+						"prefixItems": [
+							{ "description": "该错误的 Rust 类型", "type": "string" },
+							{ "description": "错误描述", "type": "string" }
+						],
+						"type": "array"
+					},
+					"type": "array"
+				}
+			},
+			"required": ["code", "error"],
+			"type": "object"
+		}
+	]
 }

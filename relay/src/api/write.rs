@@ -48,9 +48,3 @@ pub fn main(WriteRequest { file, data }: WriteRequest) -> JkmxJsonResponse {
 pub async fn http(req: JsonReqult<WriteRequest>) -> JkmxJsonResponse {
     tokio::task::spawn_blocking(move || main(req?.0)).await?
 }
-
-#[test]
-fn f() {
-    let schema = schemars::schema_for!(WriteRequest);
-    println!("{}", schema.as_value());
-}

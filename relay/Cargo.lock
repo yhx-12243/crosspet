@@ -76,7 +76,7 @@ checksum = "1505bd5d3d116872e7271a6d4e16d81d0c8570876c8de68093a09ac269d8aac0"
 [[package]]
 name = "axum"
 version = "0.8.9"
-source = "git+https://github.com/tokio-rs/axum#14122eabe0737feae08bce661683bf41b476ab0c"
+source = "git+https://github.com/tokio-rs/axum#0936b2424d6a178010c96ff5e2caa104a9bb151d"
 dependencies = [
  "axum-core",
  "bytes",
@@ -101,6 +101,7 @@ dependencies = [
  "tokio",
  "tower",
  "tower-layer",
+ "tower-serve",
  "tower-service",
  "tracing",
 ]
@@ -108,7 +109,7 @@ dependencies = [
 [[package]]
 name = "axum-core"
 version = "0.5.6"
-source = "git+https://github.com/tokio-rs/axum#14122eabe0737feae08bce661683bf41b476ab0c"
+source = "git+https://github.com/tokio-rs/axum#0936b2424d6a178010c96ff5e2caa104a9bb151d"
 dependencies = [
  "bytes",
  "futures-core",
@@ -222,7 +223,7 @@ dependencies = [
 
 [[package]]
 name = "crosspet-relay"
-version = "1.4.1.6"
+version = "1.4.1+7"
 dependencies = [
  "axum",
  "bytes",
@@ -1207,6 +1208,25 @@ name = "tower-layer"
 version = "0.3.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "121c2a6cda46980bb0fcd1647ffaf6cd3fc79a013de288782836f6df9c48780e"
+
+[[package]]
+name = "tower-serve"
+version = "0.1.0"
+source = "git+https://github.com/tokio-rs/axum#0936b2424d6a178010c96ff5e2caa104a9bb151d"
+dependencies = [
+ "axum-core",
+ "futures-core",
+ "futures-util",
+ "http",
+ "http-body",
+ "hyper",
+ "hyper-util",
+ "pin-project-lite",
+ "tokio",
+ "tower",
+ "tower-service",
+ "tracing",
+]
 
 [[package]]
 name = "tower-service"

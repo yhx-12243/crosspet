@@ -312,10 +312,10 @@ index 8423e0d8..e27f34aa 100644
      type Error = Infallible;
  
 diff --git a/axum/Cargo.toml b/axum/Cargo.toml
-index 20333333..2f6a4bef 100644
+index 0f9eed01..2d9e7b98 100644
 --- a/axum/Cargo.toml
 +++ b/axum/Cargo.toml
-@@ -119,14 +119,13 @@ mime = "0.3.16"
+@@ -122,14 +122,13 @@ mime = "0.3.16"
  percent-encoding = "2.1"
  pin-project-lite = "0.2.7"
  serde_core = "1.0.221"
@@ -331,7 +331,7 @@ index 20333333..2f6a4bef 100644
  form_urlencoded = { version = "1.1.0", optional = true }
  futures-sink = { version = "0.3", optional = true }
  hyper = { version = "1.4.0", optional = true }
-@@ -134,7 +133,7 @@ hyper-util = { version = "0.1.4", features = ["tokio", "server", "service"], opt
+@@ -137,7 +136,7 @@ hyper-util = { version = "0.1.4", features = ["tokio", "server", "service"], opt
  multer = { version = "3.0.0", optional = true }
  reqwest = { version = "0.12", optional = true, default-features = false, features = ["json", "stream", "multipart"] }
  serde_html_form = { version = "0.4.0", optional = true, default-features = false, features = ["std"] }
@@ -1140,10 +1140,10 @@ index f1422509..09af59c3 100644
          assert_eq!(
              memchr::memchr2(b'\r', b'\n', value),
 diff --git a/axum/src/routing/mod.rs b/axum/src/routing/mod.rs
-index 9c068352..aa94e487 100644
+index 4ea719f4..4bc9aabb 100644
 --- a/axum/src/routing/mod.rs
 +++ b/axum/src/routing/mod.rs
-@@ -16,6 +16,7 @@ use axum_core::{
+@@ -18,6 +18,7 @@ use axum_core::{
      response::{IntoResponse, Response},
  };
  use std::{
@@ -1151,18 +1151,16 @@ index 9c068352..aa94e487 100644
      convert::Infallible,
      fmt,
      marker::PhantomData,
-@@ -40,7 +41,9 @@ pub(crate) mod url_params;
- #[cfg(test)]
- mod tests;
+@@ -43,7 +44,7 @@ mod tests;
+ pub(crate) mod url_params;
  
--pub use self::{into_make_service::IntoMakeService, method_filter::MethodFilter, route::Route};
-+pub use self::{
-+    into_make_service::IntoMakeService, method_filter::MethodFilter, route::Route, url_params::UrlParams,
-+};
+ pub use self::{
+-    into_make_service::IntoMakeService, method_filter::MethodFilter, nested::Nested, route::Route,
++    into_make_service::IntoMakeService, method_filter::MethodFilter, nested::Nested, route::Route, url_params::UrlParams,
+ };
  
  pub use self::method_routing::{
-     any, any_service, connect, connect_service, delete, delete_service, get, get_service, head,
-@@ -99,6 +102,8 @@ impl<S> Clone for Router<S> {
+@@ -103,6 +104,8 @@ impl<S> Clone for Router<S> {
      }
  }
  
@@ -1171,7 +1169,7 @@ index 9c068352..aa94e487 100644
  struct RouterInner<S> {
      path_router: PathRouter<S>,
      default_fallback: bool,
-@@ -449,7 +454,7 @@ where
+@@ -548,7 +551,7 @@ where
          router
      }
  
@@ -1211,11 +1209,11 @@ index dc3fec46..b09ef82f 100644
      }
  }
 diff --git a/axum/src/routing/path_router.rs b/axum/src/routing/path_router.rs
-index 1b0e20f5..b968a491 100644
+index e06c4fcd..af191fe4 100644
 --- a/axum/src/routing/path_router.rs
 +++ b/axum/src/routing/path_router.rs
-@@ -292,9 +292,9 @@ where
-             }
+@@ -340,9 +340,9 @@ where
+             return Err((req, state));
          }
  
 -        let (mut parts, body) = req.into_parts();
@@ -1226,7 +1224,7 @@ index 1b0e20f5..b968a491 100644
              Ok(match_) => {
                  let id = *match_.value;
  
-@@ -312,7 +312,6 @@ where
+@@ -360,7 +360,6 @@ where
                      .get(id.0)
                      .expect("no route for id. This is a bug in axum. Please file an issue");
  
@@ -1234,7 +1232,7 @@ index 1b0e20f5..b968a491 100644
                  match endpoint {
                      Endpoint::MethodRouter(method_router) => {
                          Ok(method_router.call_with_state(req, state))
-@@ -322,7 +321,7 @@ where
+@@ -370,7 +369,7 @@ where
              }
              // explicitly handle all variants in case matchit adds
              // new ones we need to handle differently
@@ -1243,7 +1241,7 @@ index 1b0e20f5..b968a491 100644
          }
      }
  }
-@@ -378,13 +377,6 @@ impl Node {
+@@ -426,13 +425,6 @@ impl Node {
  
          Ok(())
      }
@@ -1284,28 +1282,6 @@ index 9d5b92cf..32445674 100644
      Params {
          params: Vec<(Arc<str>, PercentDecodedStr)>,
          inner_start: usize,
-diff --git a/axum/src/serve/mod.rs b/axum/src/serve/mod.rs
-index fe081978..7962d55e 100644
---- a/axum/src/serve/mod.rs
-+++ b/axum/src/serve/mod.rs
-@@ -581,7 +581,7 @@ where
-     }
- }
- 
--#[cfg(all(feature = "tokio", any(feature = "http1", feature = "http2")))]
-+#[cfg(all(feature = "tokio", any(feature = "http1", feature = "http2"), any()))]
- impl<L, M, S, B, E> IntoFuture for Serve<L, M, S, B, E>
- where
-     L: Listener,
-@@ -751,7 +751,7 @@ where
-     }
- }
- 
--#[cfg(all(feature = "tokio", any(feature = "http1", feature = "http2")))]
-+#[cfg(all(feature = "tokio", any(feature = "http1", feature = "http2"), any()))]
- impl<L, M, S, F, B, E> IntoFuture for WithGracefulShutdown<L, M, S, F, B, E>
- where
-     L: Listener,
 diff --git a/axum/src/test_helpers/tracing_helpers.rs b/axum/src/test_helpers/tracing_helpers.rs
 index adf4331f..a636a03e 100644
 --- a/axum/src/test_helpers/tracing_helpers.rs

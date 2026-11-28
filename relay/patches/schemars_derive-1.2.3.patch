@@ -1,0 +1,57 @@
+diff --git a/src/attr/validation.rs b/src/attr/validation.rs
+index 7b6e217..56be90f 100644
+--- a/src/attr/validation.rs
++++ b/src/attr/validation.rs
+@@ -60,6 +60,7 @@ pub struct ValidationAttrs {
+     pub pattern: Option<Expr>,
+     pub regex: Option<Expr>,
+     pub contains: Option<Expr>,
++    pub optional: bool,
+     pub required: bool,
+     pub format: Option<Format>,
+     pub inner: Option<Box<ValidationAttrs>>,
+@@ -176,6 +177,13 @@ impl ValidationAttrs {
+                     self.required = true;
+                 }
+             }
++            "optional" => {
++                if self.optional {
++                    cx.duplicate_error(&meta);
++                } else if require_path_only(&meta, cx).is_ok() {
++                    self.optional = true;
++                }
++            }
+ 
+             "pattern" if cx.attr_type != "validate" => {
+                 match (&self.pattern, &self.regex, &self.contains) {
+@@ -246,6 +254,7 @@ impl ValidationAttrs {
+                 range: None,
+                 pattern: None,
+                 regex: None,
++                optional: false,
+                 required: false,
+                 inner: None,
+             }
+diff --git a/src/schema_exprs.rs b/src/schema_exprs.rs
+index 45e7b13..09b9bf9 100644
+--- a/src/schema_exprs.rs
++++ b/src/schema_exprs.rs
+@@ -725,15 +725,16 @@ fn expr_for_struct(
+ 
+                 let has_default = set_container_default.is_some() || !field.serde_attrs.default().is_none();
+                 let has_skip_serialize_if = field.serde_attrs.skip_serializing_if().is_some();
++                let has_optional = field.attrs.validation.optional;
+                 let required_attr = field.attrs.validation.required;
+ 
+                 let is_optional = if has_skip_serialize_if && has_default {
+                     quote!(true)
+                 } else if !has_skip_serialize_if && !has_default && !required_attr {
+-                    quote!(#GENERATOR.contract().is_deserialize() && <#ty as schemars::JsonSchema>::_schemars_private_is_option())
++                    quote!(#GENERATOR.contract().is_deserialize() && (#has_optional || <#ty as schemars::JsonSchema>::_schemars_private_is_option()))
+                 } else {
+                     quote!(if #GENERATOR.contract().is_deserialize() {
+-                        #has_default || (!#required_attr && <#ty as schemars::JsonSchema>::_schemars_private_is_option())
++                        #has_default || #has_optional || (!#required_attr && <#ty as schemars::JsonSchema>::_schemars_private_is_option())
+                     } else {
+                         #has_skip_serialize_if
+                     })

@@ -16,12 +16,14 @@ const SITES = [
 ];
 
 function matches(url, pattern) {
-	const slash = pattern.indexOf('/');
-	const domain = slash < 0 ? pattern : pattern.slice(0, slash);
-	const path = slash < 0 ? '' : pattern.slice(slash);
-	const host = url.hostname.toLowerCase();
-	if (host !== domain && !host.endsWith('.' + domain)) return false;
-	return !path || url.pathname === path || url.pathname.startsWith(path + '/');
+	pattern += '/';
+	const
+		slash = pattern.indexOf('/'),
+		domain = pattern.substring(0, slash),
+		path = pattern.substring(slash),
+		host = url.hostname.toLowerCase();
+	return (host === domain || host.endsWith('.' + domain)) &&
+		(url.pathname === path || url.pathname.startsWith(path + '/'));
 }
 
 /** 网址 → { character, site }；不是 AI 网页（或者不是 http/https）时 character 为 null */

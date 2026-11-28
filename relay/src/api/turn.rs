@@ -43,22 +43,22 @@ pub struct Turn {
 #[derive_const(Deserialize, schemars::JsonSchema)]
 pub struct Event {
     /// 子任务（子 agent）的 id，事件里的 `agent_id`。和 `tid` 一起区分同一会话里的不同子任务；主对话的事件没有。
-    #[schemars(schema_with = "nullable_string")]
+    #[schemars(schema_with = "nullable_string", optional)]
     agent_id: Option<CompactString>,
     /// 子任务所属的主轮次，事件里的 `parent_turn_id`。给了、但不是这个会话当前的主轮次，子任务的事件就不演。
-    #[schemars(schema_with = "nullable_string")]
+    #[schemars(schema_with = "nullable_string", optional)]
     parent_turn_id: Option<CompactString>,
     /// 子任务所属的最顶层主轮次，事件里的 `root_turn_id`（嵌套子任务时和 `parent_turn_id` 不同）。
     /// 没给 `parent_turn_id` 时用它当作子任务所属的主轮次。
-    #[schemars(schema_with = "nullable_string")]
+    #[schemars(schema_with = "nullable_string", optional)]
     root_turn_id: Option<CompactString>,
     /// `SessionStart` 的来源，事件里的 `source`。`compact` / `resume`（不区分大小写）表示压缩上下文或恢复会话，
     /// 不算新的一轮，不会让当前主轮次结束。
-    #[schemars(schema_with = "nullable_string")]
+    #[schemars(schema_with = "nullable_string", optional)]
     source: Option<CompactString>,
     /// 压缩上下文是怎么触发的，事件里的 `trigger`。`PostCompact` 带 `manual`（不区分大小写，手动 `/compact`）时这一轮就此结束，
     /// 后面不会再有 `Stop`；自动压缩发生在一轮中间，不结束。
-    #[schemars(schema_with = "nullable_string")]
+    #[schemars(schema_with = "nullable_string", optional)]
     trigger: Option<CompactString>,
 }
 
