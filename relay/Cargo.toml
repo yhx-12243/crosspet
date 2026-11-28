@@ -2,7 +2,7 @@ cargo-features = ["unstable-editions"]
 
 [package]
 name = "crosspet-relay"
-version = "1.4.1+7"
+version = "1.4.1+8"
 edition = "future"
 
 [dependencies]
@@ -115,3 +115,4 @@ path = "src/main.rs"
 [profile.release]
 lto = true
 codegen-units = 1
+trim-paths = "all"

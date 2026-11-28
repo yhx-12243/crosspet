@@ -23,7 +23,7 @@ function matches(url, pattern) {
 		path = pattern.substring(slash),
 		host = url.hostname.toLowerCase();
 	return (host === domain || host.endsWith('.' + domain)) &&
-		(url.pathname === path || url.pathname.startsWith(path + '/'));
+		(url.pathname === path || url.pathname.startsWith(path));
 }
 
 /** 网址 → { character, site }；不是 AI 网页（或者不是 http/https）时 character 为 null */
