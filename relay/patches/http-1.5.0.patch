@@ -54,7 +54,7 @@ index b8fc9b2..abdbd92 100644
      /// return type of the passed in function.
      ///
 diff --git a/src/status.rs b/src/status.rs
-index aa9dc30..232a062 100644
+index aa9dc30..4229555 100644
 --- a/src/status.rs
 +++ b/src/status.rs
 @@ -17,7 +17,6 @@
@@ -109,7 +109,7 @@ index aa9dc30..232a062 100644
  
  /// A possible error value when converting a `StatusCode` from a `u16` or `&str`.
  ///
-@@ -52,6 +84,20 @@ pub struct InvalidStatusCode {
+@@ -52,6 +84,13 @@ pub struct InvalidStatusCode {
      _priv: (),
  }
  
@@ -120,17 +120,10 @@ index aa9dc30..232a062 100644
 +    }
 +}
 +
-+const impl AsMut<u16> for StatusCode {
-+    #[inline]
-+    fn as_mut(&mut self) -> &mut u16 {
-+        unsafe { core::ptr::from_mut(&mut self.0).cast::<u16>().as_mut_unchecked() }
-+    }
-+}
-+
  impl StatusCode {
      /// Converts a u16 to a status code.
      ///
-@@ -72,13 +118,16 @@ impl StatusCode {
+@@ -72,13 +111,16 @@ impl StatusCode {
      #[inline]
      pub const fn from_u16(src: u16) -> Result<StatusCode, InvalidStatusCode> {
          if let 100..=999 = src {
@@ -150,7 +143,7 @@ index aa9dc30..232a062 100644
      /// Converts a `&[u8]` to a status code.
      pub fn from_bytes(src: &[u8]) -> Result<StatusCode, InvalidStatusCode> {
          if src.len() != 3 {
-@@ -93,10 +142,7 @@ impl StatusCode {
+@@ -93,10 +135,7 @@ impl StatusCode {
              return Err(InvalidStatusCode::new());
          }
  
@@ -162,7 +155,7 @@ index aa9dc30..232a062 100644
      }
  
      /// Returns the `u16` corresponding to this `StatusCode`.
-@@ -116,7 +162,7 @@ impl StatusCode {
+@@ -116,7 +155,7 @@ impl StatusCode {
      /// ```
      #[inline]
      pub const fn as_u16(&self) -> u16 {
@@ -171,7 +164,7 @@ index aa9dc30..232a062 100644
      }
  
      /// Returns a &str representation of the `StatusCode`
-@@ -132,7 +178,7 @@ impl StatusCode {
+@@ -132,7 +171,7 @@ impl StatusCode {
      /// ```
      #[inline]
      pub fn as_str(&self) -> &str {
@@ -180,7 +173,7 @@ index aa9dc30..232a062 100644
          let offset = offset * 3;
  
          // Invariant: self has checked range [100, 999] and CODE_DIGITS is
-@@ -168,43 +214,43 @@ impl StatusCode {
+@@ -168,43 +207,43 @@ impl StatusCode {
      /// assert_eq!(status.canonical_reason(), Some("OK"));
      /// ```
      pub fn canonical_reason(&self) -> Option<&'static str> {
@@ -231,7 +224,7 @@ index aa9dc30..232a062 100644
      }
  }
  
-@@ -248,10 +294,10 @@ impl PartialEq<StatusCode> for u16 {
+@@ -248,10 +287,10 @@ impl PartialEq<StatusCode> for u16 {
      }
  }
  
@@ -244,7 +237,7 @@ index aa9dc30..232a062 100644
      }
  }
  
-@@ -307,7 +353,7 @@ macro_rules! status_codes {
+@@ -307,7 +346,7 @@ macro_rules! status_codes {
          impl StatusCode {
          $(
              $(#[$docs])*

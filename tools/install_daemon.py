@@ -10,7 +10,7 @@
 装好后由 launchd 常驻（登录时启动、退出了自动拉起），日志在 ~/Library/Logs/crosspetd.{out,err}。
 """
 
-from argparse import ArgumentParser, ArgumentDefaultsHelpFormatter
+from argparse import ArgumentParser, ArgumentDefaultsHelpFormatter, SUPPRESS
 from errno import EXDEV
 from io import IOBase
 from os import access, getuid, link, X_OK
@@ -65,15 +65,15 @@ def say(msg):
 
 def parse_args():
 	parser = ArgumentParser(description='安装 / 卸载中转服务 crosspetd', formatter_class=lambda prog: ArgumentDefaultsHelpFormatter(prog, max_help_position=48))
-	parser.add_argument('-u', '--uninstall', action='store_true', help='卸载：停掉服务，删掉 launchd 配置、装进去的 crosspetd 和 Chrome 的 native messaging 配置')
-	parser.add_argument('-c', '--compile', action='store_true', help='先在 relay/ 里编译')
-	parser.add_argument('-s', '--source', metavar='<executable>', type=Path, help='要装的 crosspetd；不给时在 relay/target 里找编好的')
-	parser.add_argument('-d', '--dest', metavar='<dir>', type=Path, default=Path.home() / '.local/bin', help='装到哪个目录')
-	parser.add_argument('--chrome', metavar='<extension_ID>', help='Chrome 扩展的 ID（chrome://extensions 里看），给了就写 native messaging 配置，让扩展能找到 crosspetd')
-	parser.add_argument('-n', '--dry-run', action='store_true', help='只打印要做什么，不真的做')
+	parser.add_argument('-u', '--uninstall', action='store_true', help='卸载：停止服务，删除 launchd 配置、已安装的 crosspetd 和 Chrome 的 native messaging 配置', default=SUPPRESS)
+	parser.add_argument('-c', '--compile', action='store_true', help='是否先在 relay/ 里编译', default=SUPPRESS)
+	parser.add_argument('-s', '--source', metavar='<executable>', help='已编译的 crosspetd 位置，未指定时在 relay/target 里自动寻找', type=Path, default=SUPPRESS)
+	parser.add_argument('-d', '--dest', metavar='<dir>', help='crosspetd 安装的位置', type=Path, default=Path.home() / '.local/bin')
+	parser.add_argument('--chrome', metavar='<extension_ID>', help='Chrome 扩展的 ID (见 chrome://extensions)，如果提供则写对应的 native messaging 配置，让 Chrome 扩展能找到 crosspetd', default=SUPPRESS)
+	parser.add_argument('-n', '--dry-run', action='store_true', help='只打印要做什么，不真的做', default=SUPPRESS)
 	args = parser.parse_args()
-	if args.chrome is not None and not re.fullmatch(r'[a-p]{32}', args.chrome):
-		parser.error(f'扩展 ID 应该是 32 个 a～p 之间的小写字母：{args.chrome}')
+	if 'chrome' in args and not re.fullmatch(r'[a-p]{32}', args.chrome):
+		parser.error(f'扩展 ID 应该是 32 个 a~p 之间的小写字母：{args.chrome}')
 	return args
 
 def get_rust_toolchain():
@@ -210,9 +210,9 @@ def link_then_copy(source: Path, dest: Path):
 				raise
 
 def install(args):
-	if args.compile:
+	if 'compile' in args:
 		compile()
-	source = detect_source(args.compile) if args.source is None else args.source
+	source = args.source if 'source' in args else detect_source('compile' in args)
 	if not dry_run and not (source.is_file() and access(source, X_OK)):
 		fail(f'不是可执行文件：{source}')
 
@@ -227,9 +227,13 @@ def install(args):
 
 	logs = Path.home() / 'Library/Logs'
 	plist = {
+		'KeepAlive': True,
 		'Label': LABEL,
 		'Program': str(dest),
-		'KeepAlive': True,
+		'EnvironmentVariables': {
+			'RUST_BACKTRACE': 'full',
+			'RUST_LOG': 'info',
+		},
 		'StandardOutPath': str(logs / 'crosspetd.out'),
 		'StandardErrorPath': str(logs / 'crosspetd.err'),
 	}
@@ -244,7 +248,7 @@ def install(args):
 	stop_service()
 	launchctl('bootstrap', f'gui/{getuid()}', str(PLIST), check=True)
 
-	if args.chrome:
+	if 'chrome' in args:
 		chrome(args.chrome, str(dest))
 
 	if dry_run:
@@ -257,8 +261,8 @@ def install(args):
 def main():
 	global dry_run
 	args = parse_args()
-	dry_run = args.dry_run
-	if args.uninstall:
+	dry_run = 'dry_run' in args
+	if 'uninstall' in args:
 		uninstall(args)
 	else:
 		install(args)
