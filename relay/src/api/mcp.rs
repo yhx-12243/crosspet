@@ -174,6 +174,7 @@ struct OutputSchemas {
     model: Arc<JsonObject>,
     turn_gate: Arc<JsonObject>,
     turn_tools: Arc<JsonObject>,
+    prev: Arc<JsonObject>,
 }
 
 static OUTPUT_SCHEMAS: OnceLock<OutputSchemas> = OnceLock::new();
@@ -253,6 +254,16 @@ impl Crosspet {
     ) -> impl Future<Output = CallToolResult> {
         spawn_blocking(move || super::turn::tools(req, now)).map(to_call_tool_result)
     }
+
+    #[tool(
+        description = include_str!("mcp/prev.md"),
+        output_schema = unsafe { OUTPUT_SCHEMAS.get_unchecked() }.prev.clone(),
+    )]
+    fn prev(
+        Parameters(req): Parameters<super::prev::PrevRequest>,
+    ) -> impl Future<Output = CallToolResult> {
+        spawn_blocking(move || super::prev::main(req)).map(to_call_tool_result)
+    }
 }
 
 #[derive(Clone)]
@@ -293,6 +304,7 @@ pub fn router() -> CrosspetService {
         model: Arc::new(serde_json::from_str(include_str!("mcp/model.json")).unwrap()),
         turn_gate: Arc::new(serde_json::from_str(include_str!("mcp/turn_gate.json")).unwrap()),
         turn_tools: Arc::new(serde_json::from_str(include_str!("mcp/turn_tools.json")).unwrap()),
+        prev: Arc::new(serde_json::from_str(include_str!("mcp/prev.json")).unwrap())
     };
     OUTPUT_SCHEMAS.get_or_init(|| output_schemas);
 

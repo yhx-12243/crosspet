@@ -81,7 +81,7 @@ pub fn main(req: LedgerRequest, now: SystemTime) -> JkmxJsonResponse {
 
     let target = dir::gev(&req.name);
 
-    let mut f = OpenOptions::new().read(true).write(true).create(true).truncate(false).open(target)?;
+    let f = OpenOptions::new().read(true).write(true).create(true).truncate(false).open(target)?;
     f.lock()?;
 
     let ledger = LedgerEntry {
@@ -103,11 +103,11 @@ pub fn main(req: LedgerRequest, now: SystemTime) -> JkmxJsonResponse {
         }
     }
     if ls.len() <= LEDGER_MAX {
-        f.seek(SeekFrom::End(0))?;
+        (&f).seek(SeekFrom::End(0))?;
         serde_json::to_writer(BufWriter::new(&f), &ledger)?;
-        let _ = f.write(b"\n")?;
+        let _ = (&f).write(b"\n")?;
     } else {
-        f.rewind()?;
+        (&f).rewind()?;
         {
             let wtr = BufWriter::new(&f);
             let mut ser = JSerializer::new(wtr);
@@ -118,7 +118,7 @@ pub fn main(req: LedgerRequest, now: SystemTime) -> JkmxJsonResponse {
             ledger.serialize(&mut ser)?;
             let _ = ser.as_inner().0.write(b"\n")?;
         }
-        let pos = f.stream_position()?;
+        let pos = (&f).stream_position()?;
         f.set_len(pos)?;
     }
 

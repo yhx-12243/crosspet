@@ -9,11 +9,10 @@
     python3 crosspet-hook.py --ensure           # 只确保桌宠在跑（没开着就打开；用户手动退出过或关了这个功能就不管）
 钩子事件 JSON 从 stdin 传入。认得 Claude Code、Codex、DeepSeek Harness、Gemini CLI、Antigravity 的事件。
 
-只写状态目录（默认 /tmp/crosspet，可用环境变量 CROSSPET_STATE_DIR 改）里的两个小文件：
+只写状态目录（默认 ~/.crosspet，可用环境变量 CROSSPET_STATE_DIR 改）里的两个小文件：
     <角色id>-state.json   当前状态，桌宠读取
     <宿主id>-turn-tools.json  按会话和轮次记录用了几次工具（判断「大活」用）
 不影响 AI 本身的行为：一般不向 stdout 输出；Antigravity 要求回一个 JSON，就回空的 {}。
-用 /tmp 是因为有的 AI（比如 DeepSeek Harness）的钩子跑在沙箱里，只允许写 /tmp。
 """
 import base64
 import functools
@@ -54,7 +53,9 @@ def relay(action: str, data: object):
         conn = http.client.HTTPConnection("localhost", timeout=0.5)
         conn.sock = get_socket()
         conn.request("POST", f"/crosspet/{action}", body=json.dumps(data), headers={"Content-Type": "application/json; charset=utf-8"})
-        return json.load(conn.getresponse())
+        res = conn.getresponse()
+        if res.status == 200:
+            return json.load(res)
     except:
         pass
 

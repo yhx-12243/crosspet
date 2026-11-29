@@ -9,4 +9,5 @@ pub fn router() -> Router {
         .route("/model", post(super::model::http))
         .route("/turn/gate", post(super::turn::gate_http))
         .route("/turn/tools", post(super::turn::tools_http))
+        .route("/prev", post(super::prev::http))
 }

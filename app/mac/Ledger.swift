@@ -5,7 +5,7 @@ import Foundation
 enum Ledger {
     static func append(_ url: URL, _ line: [String: Any], keep: Int = 200) {
         var row = line
-        row["t"] = (Date().timeIntervalSince1970 * 100).rounded() / 100
+        row["t"] = (Date().timeIntervalSince1970 * 1000).rounded()
         guard let data = try? JSONSerialization.data(withJSONObject: row, options: [.sortedKeys]),
               let text = String(data: data, encoding: .utf8) else { return }
         let fm = FileManager.default

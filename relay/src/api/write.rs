@@ -34,12 +34,12 @@ pub fn main(WriteRequest { file, data }: WriteRequest) -> JkmxJsonResponse {
         create_dir_all(parent)?;
     }
 
-    let mut f = OpenOptions::new().write(true).create(true).truncate(false).open(target)?;
+    let f = OpenOptions::new().write(true).create(true).truncate(false).open(target)?;
     f.lock()?;
 
     serde_json::to_writer(BufWriter::new(&f), &data)?;
 
-    let pos = f.stream_position()?;
+    let pos = (&f).stream_position()?;
     f.set_len(pos)?;
 
     JkmxJsonResponse::Response(StatusCode::OK, BYTES_NULL)

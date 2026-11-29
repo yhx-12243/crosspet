@@ -6,7 +6,7 @@
 //       characters/     角色：<id>/character.json + 各姿态立绘（idle.webp、thinking-2.webp、idle-blink.webp …）
 //                       自己加的角色放这里不会被覆盖
 //       crosspet-hook.py  钩子脚本（Claude Code / Codex / Gemini CLI 用）
-//   /tmp/crosspet/      各 AI 接入写的状态：<id>-state.json、<id>-quota.json
+//   ~/.crosspet/        各 AI 接入写的状态：<id>-state.json、<id>-quota.json
 //
 // 交互：单击 = 摸摸头；拖动 = 移动；右键 = 菜单（戳一下 / 彩蛋 / 换角色 / 改名 / 设置 / 退出）
 import Carbon

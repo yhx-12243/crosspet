@@ -98,7 +98,7 @@ pub fn gate(req: TurnGateRequest, now: SystemTime) -> JkmxJsonResponse {
     }
 
     let target = dir::base_with::<"-turns.json">(&req.owner);
-    let mut f = OpenOptions::new().read(true).write(true).create(true).truncate(false).open(target)?;
+    let f = OpenOptions::new().read(true).write(true).create(true).truncate(false).open(target)?;
     f.lock()?;
 
     let mut turns: HashMap<CompactString, Turn> = serde_json::from_reader(BufReader::new(&f)).unwrap_or_default();
@@ -174,10 +174,10 @@ pub fn gate(req: TurnGateRequest, now: SystemTime) -> JkmxJsonResponse {
     rec.ts = ts;
     turns.retain(|_, turn| ts <= turn.ts + TURN_KEEP);
 
-    f.rewind()?;
+    (&f).rewind()?;
     serde_json::to_writer(BufWriter::new(&f), &turns)?;
 
-    let pos = f.stream_position()?;
+    let pos = (&f).stream_position()?;
     f.set_len(pos)?;
 
     JkmxJsonResponse::Response(StatusCode::OK, res.into())
@@ -215,7 +215,7 @@ pub fn tools(req: TurnToolsRequest, now: SystemTime) -> JkmxJsonResponse {
     }
 
     let target = dir::base_with::<"-turn-tools.json">(&req.host);
-    let mut f = OpenOptions::new().read(true).write(true).create(true).truncate(false).open(target)?;
+    let f = OpenOptions::new().read(true).write(true).create(true).truncate(false).open(target)?;
     f.lock()?;
 
     let mut tools: HashMap<u64, Tool> = serde_json::from_reader(BufReader::new(&f)).unwrap_or_default();
@@ -230,7 +230,7 @@ pub fn tools(req: TurnToolsRequest, now: SystemTime) -> JkmxJsonResponse {
 
     entry.insert(Tool(get_millis(now), if req.reset { 0 } else { res_n + 1 }));
 
-    f.rewind()?;
+    (&f).rewind()?;
     if tools.len() <= TOOL_MAX {
         serde_json::to_writer(BufWriter::new(&f), &tools)?;
     } else {
@@ -240,7 +240,7 @@ pub fn tools(req: TurnToolsRequest, now: SystemTime) -> JkmxJsonResponse {
         serde_json::to_writer(BufWriter::new(&f), tools)?;
     }
 
-    let pos = f.stream_position()?;
+    let pos = (&f).stream_position()?;
     f.set_len(pos)?;
 
     JkmxJsonResponse::Response(StatusCode::OK, res)

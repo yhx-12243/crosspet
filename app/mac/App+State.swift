@@ -6,7 +6,7 @@ import WebKit
 extension App {
     // MARK: 状态与额度
 
-    /// 读 /tmp/crosspet/<id>-state.json 和 <id>-quota.json，有变化就交给画面。
+    /// 读 ~/.crosspet/<id>-state.json 和 <id>-quota.json，有变化就交给画面。
     func pollStates() {
         guard ready else { return }
         var latestActive: (id: String?, ts: Double) = (nil, 0)

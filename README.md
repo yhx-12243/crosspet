@@ -60,6 +60,7 @@
 | **CC GUI**（聚合多个 CLI） | ✅ 按当前模型 | ✅ 统一插件事件（真实桌面会话待验证） | — |
 | **Grok**（xAI Grok Build） | — | ✅ 钩子（待实测） | — |
 | **豆包**（TRAE；豆包客户端；别家程序里的豆包模型） | ✅ 按当前模型 | ✅ TRAE 钩子（默认由豆包来演）；豆包客户端没有接口，切过去只换形象 | — |
+| **网页版**（Chrome 里的各家聊天网页） | ✅ 按当前网页（Chrome 扩展，原型） | — | — |
 
 Cursor 里用哪家的模型，她就换成哪家的角色（每个对话各算各的）；Cursor 自家的 Composer、Auto 这类认不出的模型由当前角色来演，想固定成某个角色，可以在 `~/.cursor/hooks.json` 里本桥每条命令末尾加上角色 id，后续刷新会保留。运行 `python3 tools/integrate.py install cursor`，新开会话生效。使用前需要先打开 CrossPet，当前 Cursor 桥不会自动拉起已退出的桌宠。具体范围见[接入教程](docs/接入教程.md#cursor)。
 
@@ -142,6 +143,14 @@ python3 tools/integrate.py status            # 看看现在接了哪些
 > **ChatGPT Work 用户注意**：云端调度的 Work（Work Cloud）按 OpenAI 的设计不运行本机钩子，桌宠不会跟着干活；Codex 和在本机跑的 Work 不受影响。
 > **接入需要 python3**：macOS 自带。如果提示要安装「命令行开发者工具」，点安装就行。
 
+### 中转服务 crosspetd
+
+各个 AI 的钩子、插件和 Chrome 扩展不直接写状态文件，而是交给本机常驻的中转服务 crosspetd（代码在 `relay/`）统一写：它只听本机的 Unix socket `~/.crosspet/relay.sock`，加锁读改写，多会话、迟到事件这些规则只在它这里写一份。同一个 socket 上还有 MCP 接口；Chrome 扩展经 native messaging 找它。
+
+因为钩子只认这个 socket，用 `ssh -fNTR <远程的家>/.crosspet/relay.sock:$HOME/.crosspet/relay.sock <服务器>` 把远程服务器上的路径转发回来，远程跑的 AI 干活时本机的桌宠也会跟着动。
+
+安装：`python3 tools/install_daemon.py -c`（编译 `relay/` 再装到 `~/.local/bin`，由 launchd 常驻，日志在 `~/Library/Logs/crosspetd.err`）；要用 Chrome 扩展时加 `--chrome <扩展 ID>`，卸载用 `-u`。
+
 ## 多桌宠：几个 AI 各来一只
 
 「设置… → 角色 → 几个 AI 各显示一只」（默认关）。打开后，原来那只是**主桌宠**，一直在；别的 AI 各在她旁边「噗」地冒出一只，各演各的活。按客户端分：Claude 桌面和 Claude 终端各算一只，Codex、DeepSeek Harness、Cursor 等各算一只。
@@ -221,7 +230,7 @@ DeepSeek 和 GLM 是对手，会趁对方不在上门捣乱：用 GLM 时，Deep
 
 ## 隐私
 
-- 钩子只拿到「哪个事件、用了哪个工具」，写到本机的状态目录（macOS 是 `/tmp/crosspet/`，Windows 是 `%LOCALAPPDATA%\CrossPet\state`），不保存任何对话内容。
+- 钩子只拿到「哪个事件、用了哪个工具」，经本机的中转服务 crosspetd（只听本机的 Unix socket，不开网络端口）写到本机的状态目录（macOS 是 `~/.crosspet/`，Windows 是 `%LOCALAPPDATA%\CrossPet\state`），不保存任何对话内容。
 - GPT 额度默认关闭。打开后，CrossPet 定时（Codex 干活时每 1 分钟、闲着时每 2 分钟，以及每回完一轮时）让**你电脑上的 Codex 自己**向 OpenAI 查一次额度——和在 Codex 里看「使用情况」是同一件事，只是查用量，不对话、**不消耗额度**；CrossPet 不读你的登录凭据，只拿额度数字。问不到时（没装 Codex、没登录、断网）接着显示最后一次问到的数，并标上那是几点的数据；从没问到过就不显示。在 Windows 上，Windows 这边问不到、WSL 又开着时，会在 WSL 里问那边的 Codex。
 - Gemini 额度默认关闭。打开后向本机正在运行的 Antigravity 后台服务问一次额度（和它自己界面上显示额度的方式一样），用的是它每次启动随机生成、只在本机有效的令牌，不碰你的 Google 账号凭据。
 - DeepSeek 余额：插件通过 DeepSeek Harness 官方的凭据接口取 Key，只用来调官方余额接口，不写盘、不上传别处；没填 Key 时调 Harness 自己的账号服务查，登录凭据始终留在 Harness 里，插件只拿到余额数字。
@@ -232,6 +241,7 @@ DeepSeek 和 GLM 是对手，会趁对方不在上门捣乱：用 GLM 时，Deep
 - Kimi Code：同上，只用事件名、工具名和会话开始时的模型名；不读 `~/.kimi-code` 里的登录凭据，不显示额度。
 - TRAE：钩子只用事件名、工具名和会话 id；TRAE 发来的事件里带着你的提问和工具结果，钩子不保存、不转发；不读登录凭据，不显示额度。
 - CC GUI：插件只转发事件名、工具名、当前模型名和会话标识，不传对话内容；接入时生成一个只存在本机的令牌，钩子只认带这个令牌的事件，撤销接入时先删掉令牌。不读登录凭据，不显示额度。
+- Chrome 扩展：目前只把当前标签页是哪家的聊天网页（域名）交给桌宠，之后会更新更多动作。
 - CrossPet 自己只联网做一件事：每 3 小时（以及电脑从睡眠中醒来时）查一次 GitHub 上有没有新版本，只读公开的版本号；点「更新」时才下载安装包。（GPT 额度的查询是 Codex 自己发的，见上面）
 
 ## 更新与卸载

@@ -69,7 +69,7 @@ pub fn update(SessionUpdateRequest { who, sid, mut state, client }: SessionUpdat
 
     let target = dir::base_with::<"-sessions.json">(&who);
 
-    let mut f = OpenOptions::new().read(true).write(true).create(true).truncate(false).open(target)?;
+    let f = OpenOptions::new().read(true).write(true).create(true).truncate(false).open(target)?;
     f.lock()?;
 
     let mut sessions: HashMap<CompactString, State> = serde_json::from_reader(BufReader::new(&f)).unwrap_or_default();
@@ -80,10 +80,10 @@ pub fn update(SessionUpdateRequest { who, sid, mut state, client }: SessionUpdat
         unsafe { &*core::ptr::from_raw_parts::<str>(sid.as_ptr(), sid.len()) }
     );
 
-    f.rewind()?;
+    (&f).rewind()?;
     serde_json::to_writer(BufWriter::new(&f), &sessions)?;
 
-    let pos = f.stream_position()?;
+    let pos = (&f).stream_position()?;
     f.set_len(pos)?;
     drop(f);
 
@@ -126,16 +126,16 @@ pub fn 𝑑𝑟𝑜𝑝(SessionDropRequest { who, sid }: SessionDropRequest) -> 
 
     let target = dir::base_with::<"-sessions.json">(&who);
 
-    let mut f = OpenOptions::new().read(true).write(true).create(true).truncate(false).open(target)?;
+    let f = OpenOptions::new().read(true).write(true).create(true).truncate(false).open(target)?;
     f.lock()?;
 
     let mut sessions: HashMap<CompactString, State> = serde_json::from_reader(BufReader::new(&f)).unwrap_or_default();
     sessions.remove(&*sid);
 
-    f.rewind()?;
+    (&f).rewind()?;
     serde_json::to_writer(BufWriter::new(&f), &sessions)?;
 
-    let pos = f.stream_position()?;
+    let pos = (&f).stream_position()?;
     f.set_len(pos)?;
 
     JkmxJsonResponse::Response(StatusCode::OK, BYTES_NULL)

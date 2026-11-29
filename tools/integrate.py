@@ -1294,7 +1294,7 @@ def installed() -> list:
 # 一次把能想到的接入信息都列出来，不用遇到一个问题再加一项：每个 AI 的配置在哪、在不在、CrossPet 的条目在不在、
 # 最近一次收到它的消息是什么时候、相关的环境变量、Codex 可能在 WSL 里 / CODEX_HOME 只在终端里设了……
 # 只有路径、有没有、时间和版本号，不读对话、不带任何 Key / 令牌（用户目录换成 ~）
-STATE_DIR = Path(os.environ.get("CROSSPET_STATE_DIR") or (str(SUPPORT / "state") if os.name == "nt" else "/tmp/crosspet"))
+STATE_DIR = Path(os.getenv("CROSSPET_STATE_DIR", SUPPORT / "state" if os.name == "nt" else Path.home() / ".crosspet"))
 
 
 def _plugin_version(path: Path):

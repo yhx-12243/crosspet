@@ -15,15 +15,7 @@
 ## 安装（开发用）
 
 1. `chrome://extensions` 打开「开发者模式」，「加载已解压的扩展程序」选这个 `chrome/` 目录，记下扩展 ID。
-2. 把 `io.github.crosspet.json` 复制到 `~/Library/Application Support/Google/Chrome/NativeMessagingHosts/io.github.crosspet.json`，改两处：
-   - `path`：`crosspetd` 的绝对路径（比如 `relay/target/aarch64-apple-darwin/release/crosspetd`）
-   - `allowed_origins`：`chrome-extension://<上一步的扩展 ID>/`
+2. 运行 `python3 tools/install_daemon.py --chrome <上一步的扩展 ID>`：装好 crosspetd，并在装了的各版 Chrome 的 `NativeMessagingHosts` 目录里写 `io.github.crosspet.json`（`path` 指向装好的 crosspetd，`allowed_origins` 只放这个扩展）。
 3. 重新编译、打开桌宠（mac 外壳要认得 Chrome：`App+Characters.swift` 的 `hostApp`）。
 
 扩展的 service worker 控制台（`chrome://extensions` → CrossPet → Service Worker）里能看到「连不上桌宠」之类的提示。
-
-## 测试
-
-```
-node --test tests/chrome_models.test.mjs
-```

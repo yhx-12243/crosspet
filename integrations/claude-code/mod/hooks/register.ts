@@ -6,7 +6,7 @@ import type { EngineInterface, Register } from 'claude-code'
 // - 被打断 / 出错：turn.complete 的 reason
 // - 压缩上下文：session.compact
 // - 等你回答：AskUserQuestion 提问、弹出授权框（Notification）
-// 状态目录和桌宠、其他接入一致：CROSSPET_STATE_DIR > Windows 的 %LOCALAPPDATA%\CrossPet\state > macOS 的 /tmp/crosspet。
+// 状态目录和桌宠、其他接入一致：CROSSPET_STATE_DIR > Windows 的 %LOCALAPPDATA%\CrossPet\state > macOS 的 ~/.crosspet。
 
 let home: string | undefined;
 async function getHome($: EngineInterface): Promise<string> {

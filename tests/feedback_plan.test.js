@@ -6,7 +6,7 @@ const P = require('../app/web/feedback-plan.js')
 
 // 接入诊断的真实格式（取自用户反馈，路径已改成示例）
 const DIAG = [
-  '接入工具：Python 3.9.6（/usr/bin/python3），数据目录 ~/Library/Application Support/CrossPet，状态目录 /tmp/crosspet',
+  '接入工具：Python 3.9.6（/usr/bin/python3），数据目录 ~/Library/Application Support/CrossPet，状态目录 ~/.crosspet',
   '已接入：codex；想一直接着：无',
   '[Claude] 配置目录 ~/.claude（不在），环境变量 无',
   '  settings.json：~/.claude/settings.json（不存在）；标准钩子 无',

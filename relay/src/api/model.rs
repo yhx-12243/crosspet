@@ -50,7 +50,7 @@ pub fn main(
 
     let target = dir::base_with::<"-models.json">(&host);
 
-    let mut f = OpenOptions::new().read(true).write(true).create(true).truncate(false).open(target)?;
+    let f = OpenOptions::new().read(true).write(true).create(true).truncate(false).open(target)?;
     f.lock()?;
 
     let mut models: HashMap<CompactString, Model> = serde_json::from_reader(BufReader::new(&f)).unwrap_or_default();
@@ -64,7 +64,7 @@ pub fn main(
     if !model.is_empty() {
         entry.insert(Model(get_millis(now), model));
 
-        f.rewind()?;
+        (&f).rewind()?;
         if models.len() <= MODEL_MAX {
             serde_json::to_writer(BufWriter::new(&f), &models)?;
         } else {
@@ -74,7 +74,7 @@ pub fn main(
             serde_json::to_writer(BufWriter::new(&f), models)?;
         }
 
-        let pos = f.stream_position()?;
+        let pos = (&f).stream_position()?;
         f.set_len(pos)?;
     }
 

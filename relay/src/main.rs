@@ -1,6 +1,7 @@
 #![feature(
     // addr_parse_ascii,
     adt_const_params,
+    alloc_io,
     // allocator_ext,
     // allocator_internals,
     ascii_char,
@@ -26,7 +27,7 @@
     // core_intrinsics,
     core_io,
     core_io_borrowed_buf,
-    // core_io_internals,
+    core_io_internals,
     // coroutine_clone,
     // coroutine_trait,
     // coroutines,

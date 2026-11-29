@@ -48,6 +48,7 @@ enum Request {
     Model(super::model::ModelRequest),
     TurnGate(super::turn::TurnGateRequest),
     TurnTools(super::turn::TurnToolsRequest),
+    Prev(super::prev::PrevRequest),
 }
 
 pub fn main_inner() -> JkmxJsonResponse {
@@ -61,6 +62,7 @@ pub fn main_inner() -> JkmxJsonResponse {
         Request::Model(req) => super::model::main(req, now),
         Request::TurnGate(req) => super::turn::gate(req, now),
         Request::TurnTools(req) => super::turn::tools(req, now),
+        Request::Prev(req) => super::prev::main(req),
     }
 }
 

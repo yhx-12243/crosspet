@@ -16,8 +16,6 @@ import time
 # 认不出的模型（Cursor 自家的 Composer、Auto……）用接入时指定的角色（命令末尾的参数），没指定就由当前角色来演
 FALLBACK = sys.argv[1] if len(sys.argv) > 1 else None
 
-# Same folders as crosspet-hook.py and the shells: the macOS pet reads /tmp/crosspet.
-ROOT = Path(os.getenv('CROSSPET_DATA_DIR') or Path.home() / 'Library/Application Support/CrossPet')
 # 多桌宠按客户端分：会话条目带 client，另写 <角色>@cursor-state.json（同 crosspet-hook.py 的 detect_client）
 CLIENT = 'cursor'
 BIG_JOB_TOOLS = 8  # Same as crosspet-hook.py: a turn with this many tools ends 'proud'.
@@ -41,7 +39,9 @@ def relay(action: str, data: object):
         conn = http.client.HTTPConnection("localhost", timeout=0.5)
         conn.sock = get_socket()
         conn.request("POST", f"/crosspet/{action}", body=json.dumps(data), headers={"Content-Type": "application/json; charset=utf-8"})
-        return json.load(conn.getresponse())
+        res = conn.getresponse()
+        if res.status == 200:
+            return json.load(res)
     except:
         pass
 
@@ -68,41 +68,7 @@ def read_event():
 
 
 def atomic(path, value):
-    path.parent.mkdir(parents=True, exist_ok=True)
-    temporary = path.with_name('.' + path.name + '.' + str(os.getpid()))
-    try:
-        temporary.write_text(json.dumps(value, ensure_ascii=False, separators=(',', ':')), encoding='utf-8')
-        for attempt in range(4):
-            try:
-                temporary.replace(path)
-                return
-            except PermissionError:
-                if attempt == 3:
-                    raise
-                time.sleep(.01)
-    finally:
-        with contextlib.suppress(OSError):
-            temporary.unlink()
-
-
-@contextlib.contextmanager
-def locked(name='.cursor-bridge.lock'):
-    STATE.mkdir(parents=True, exist_ok=True)
-    with (STATE / name).open('a+b') as lock:
-        until = time.monotonic() + .15
-        while True:
-            lock.seek(0)
-            try:
-                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-            except OSError:
-                if time.monotonic() >= until:
-                    raise TimeoutError('state lock')
-                time.sleep(.005)
-        try:
-            yield
-        finally:
-            lock.seek(0)
-            fcntl.flock(lock, fcntl.LOCK_UN)
+    return relay("write", { "file": path, "data": value })
 
 
 def character_for_model(model):
@@ -129,11 +95,6 @@ def character_for_model(model):
     return None
 
 
-def installed(cid):
-    d = ROOT / 'characters' / str(cid)
-    return (d / 'character.json').is_file() and any((d / ('idle.' + ext)).is_file() for ext in ('png', 'webp'))
-
-
 def tool_pose(name):
     name = str(name).lower()
     for pose, terms in [('reading', ('read', 'grep', 'glob', 'list', 'codebase')),
@@ -150,36 +111,20 @@ def _generation(raw):
     return hashlib.sha256(str(raw).encode()).hexdigest()[:20] if raw else ''
 
 
-def _load_dict(path):
-    try:
-        value = json.loads(path.read_text(encoding='utf-8'))
-        return value if isinstance(value, dict) else {}
-    except (OSError, ValueError):
-        return {}
+def remember_session_model(sid, model):
+    data = {"host": CLIENT, "sid": sid}
+    if model is not None:
+        data["model"] = model
+    saved = relay("model", data)
+    return model or saved or FALLBACK or 'current'
 
 
-def _cursor_order(entry, kind, generation):
-    """Retire observed aliases together; an unfamiliar ID is not proof of age."""
-    retired = list(dict.fromkeys(entry.get('retired', [])))[-128:]
-    seen = list(dict.fromkeys(entry.get('seen', [])))[-128:]
-    if kind == 'sessionStart' and entry:
-        return None
-    if generation and generation in retired:
-        return None
-    if entry.get('terminal'):
-        if not generation and kind != 'sessionEnd':
-            return None
-        # With the observer-only configuration a previously unseen generation
-        # may be a legitimate next turn. Do not classify a new thought ID as old.
-        seen = []
-    if generation and generation not in seen:
-        seen.append(generation)
-    terminal = kind in ('stop', 'sessionEnd')
-    if terminal:
-        retired = list(dict.fromkeys(retired + seen))[-128:]
-        seen = []
-    return {'seen': seen[-128:], 'retired': retired, 'terminal': terminal,
-            'last_event': kind, 'ts': time.time()}
+def set_turn_tools(turn_key, reset=False):
+    return relay("turn/tools", {
+        "host": CLIENT,
+        "turn_key": turn_key,
+        "reset": reset,
+    })
 
 
 def handle(event):
@@ -192,8 +137,6 @@ def handle(event):
     sid = 'cursor_' + hashlib.sha256(str(identity).encode()).hexdigest()[:20]
     model = str(event.get('model_id') or event.get('model') or '')
     mapped = character_for_model(model) if model else None
-    if mapped and not installed(mapped):
-        mapped = None   # 对应的角色还没装立绘：当成认不出的模型
     generation = _generation(event.get('generation_id'))
     now = time.time()
     activity = {'pose': 'thinking', 'event': kind, 'tool': '', 'ts': now}
@@ -218,110 +161,40 @@ def handle(event):
         activity.update(pose='thinking', event='SubagentStop')
     elif kind == 'preCompact':
         activity.update(pose='compact', event='PreCompact')
-    with locked():
-        path = STATE / 'cursor-bridge-sessions.json'
-        all_sessions = _load_dict(path)
-        all_sessions = {k: v for k, v in all_sessions.items()
-                        if isinstance(v, dict) and isinstance(v.get('state'), dict)}
-        before = {v.get('character') or FALLBACK or 'current' for v in all_sessions.values()}
+    if True:
         # 这条事件没带模型（老版本 Cursor）：沿用这个会话上次的角色
-        character = mapped or (None if model else all_sessions.get(sid, {}).get('character')) or FALLBACK or 'current'
-        sessions = {k: v for k, v in all_sessions.items() if now - v['state'].get('ts', 0) < 600}
-        order_path = STATE / 'cursor-bridge-order.json'
-        orders = _load_dict(order_path)
-        orders = {key: value for key, value in orders.items() if isinstance(value, dict)}
-        entry = orders.get(sid)
-        migrated = False
-        if not isinstance(entry, dict):
-            # Existing installations retain the most recent generation only.
-            previous = all_sessions.get(sid)
-            entry = {}
-            if previous:
-                old = previous.get('generation', '')
-                if old == _generation('') or old == hashlib.sha256(b'').hexdigest()[:20]:
-                    old = ''
-                terminal = previous['state'].get('event') in ('Stop', 'SessionEnd')
-                entry = {'seen': [old] if old and not terminal else [],
-                         'retired': [old] if old and terminal else [], 'terminal': terminal,
-                         'ts': previous['state'].get('ts', now)}
-                migrated = True
-        updated = _cursor_order(entry, kind, generation)
-        if updated is None:
-            if migrated:
-                # Preserve the old completed generation before display TTL expiry;
-                # the rejected event must not refresh any visible work state.
-                orders[sid] = entry
-                atomic(order_path, orders)
-            return
+        character = remember_session_model(sid, mapped)
         # Tools used in this turn. postToolUse / postToolUseFailure fire for every tool,
         # so the after* hooks that repeat the same call are not counted again.
-        tools = 0 if entry.get('terminal') else int(entry.get('tools', 0) or 0)
+        # tools = 0 if entry.get('terminal') else int(entry.get('tools', 0) or 0)
         if kind == 'stop':
-            if activity['pose'] == 'happy' and tools >= BIG_JOB_TOOLS:
+            n = set_turn_tools((sid, generation), reset=True)
+            if activity['pose'] == 'happy' and n >= BIG_JOB_TOOLS:
                 activity['pose'] = 'proud'
-            tools = 0
         elif kind in ('postToolUse', 'postToolUseFailure'):
-            tools += 1
-        updated['tools'] = tools
-        orders[sid] = updated
-        orders = dict(sorted(orders.items(), key=lambda kv: kv[1].get('ts', 0))[-128:])
-        if kind == 'sessionEnd':
-            sessions.pop(sid, None)
-        else:
-            sessions[sid] = {'generation': generation, 'state': activity, 'character': character}
-        sessions = dict(sorted(sessions.items(), key=lambda kv: kv[1]['state']['ts'])[-32:])
-        active = [entry['state'] for entry in sessions.values()
-                  if (entry.get('character') or FALLBACK or 'current') == character
-                  and entry['state']['pose'] not in RESTING
-                  and now - entry['state']['ts'] < 180]
-        if active:
-            activity = max(active, key=lambda state: state['ts'])
+            set_turn_tools((sid, generation))
         # All acceptance decisions and outputs are serialized by the same lock.
-        try:
-            (STATE / 'seen-cursor').write_text(str(int(now)))
-        except OSError:
-            pass
-        atomic(order_path, orders)
-        atomic(path, sessions)
-        for cid in sorted(before | {v.get('character') or FALLBACK or 'current' for v in sessions.values()} | {character}):
-            write_cards(cid, sessions, now)
+        atomic('seen-cursor', int(now))
+        if kind == 'sessionEnd':
+            relay('session/drop', {
+                'who': character,
+                'sid': sid,
+            })
+        else:
+            relay('session/update', {
+                'who': character,
+                'sid': sid,
+                'state': activity,
+                'client': CLIENT,
+            })
         # 切到 Cursor 窗口时按它最近用的模型换角色；认不出的写 null，桌宠不换人
-        atomic(STATE / 'cursor-host.json', {'character': None if character == 'current' else character,
-                                            'model': model, 'source': 'cursor', 'ts': now})
-        atomic(STATE / f'{character}-state.json', activity)
+        atomic('cursor-host.json', {'character': None if character == 'current' else character,
+                                    'model': model, 'source': 'cursor', 'ts': now})
+        atomic(f'{character}-state.json', activity)
         # 多桌宠：另外按客户端写一份 <角色>@cursor-state.json（同 crosspet-hook.py，不管开关开没开都写）。
         # 主文件先写好；这份是附加的，写不了就算了，不能影响主文件和 Cursor
-        try:
-            atomic(STATE / f'{character}@{CLIENT}-state.json', {**activity, 'client': CLIENT})
-        except Exception:
-            pass
-        atomic(STATE / 'cursor-bridge-status.json', {'installed': True, 'last_event': kind,
-               'artwork_ready': character == 'current' or installed(character), 'ts': now})
-
-
-def write_cards(character, sessions, now):
-    """<character>-sessions.json drives the pet's per-conversation cards. Other integrations can
-    write the same file (crosspet-hook.py for the same character in another app), so only the
-    cursor_ entries are replaced. A card shows the tool being used, like crosspet-hook.py."""
-    # Use the same character-session lock as crosspet-hook.py, so its cards
-    # cannot disappear between this bridge's read and atomic replacement.
-    with locked(f'.{character}-sessions.lock'):
-        _write_cards_locked(character, sessions, now)
-
-
-def _write_cards_locked(character, sessions, now):
-    path = STATE / f'{character}-sessions.json'
-    others = {k: v for k, v in _load_dict(path).items()
-              if not k.startswith('cursor_') and isinstance(v, dict)
-              and isinstance(v.get('ts'), (int, float)) and now - v['ts'] < 600}
-    cards = {}
-    for k, value in sessions.items():
-        if (value.get('character') or FALLBACK or 'current') != character:
-            continue   # 这个会话用的是别的模型，卡片在那个角色的文件里
-        state = value['state']
-        pose = state.get('after') or state['pose'] if state['pose'] == 'thinking' else state['pose']
-        cards[k] = {'pose': pose, 'event': state['event'], 'ts': state['ts'], 'client': CLIENT}
-    atomic(path, {**others, **cards})
+        atomic(f'{character}@{CLIENT}-state.json', {**activity, 'client': CLIENT})
+        atomic('cursor-bridge-status.json', {'installed': True, 'last_event': kind, 'ts': now})
 
 
 def main():

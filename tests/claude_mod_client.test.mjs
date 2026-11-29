@@ -1,5 +1,5 @@
 // Claude Code 增强版 mod 写客户端（多桌宠按「角色 + 客户端」各站一只）：node --test tests/claude_mod_client.test.mjs
-// 用假的引擎接口（$）跑 register.ts 的 tool.call：状态目录、HOME 都指到临时目录，不碰真实的 /tmp/crosspet 和数据目录。
+// 用假的引擎接口（$）跑 register.ts 的 tool.call：状态目录、HOME 都指到临时目录，不碰真实的 ~/.crosspet 和数据目录。
 // 规则同 crosspet-hook.py 的 detect_client：CLAUDE_CODE_ENTRYPOINT 是 claude-desktop → claude-desktop，其他值或没有 → claude-cli
 import { test } from 'node:test'
 import assert from 'node:assert/strict'

@@ -4,12 +4,10 @@
 //   另按客户端写一份 <角色>@deepseek-state.json（带 client，多桌宠用）；当前角色另外记在 deepseek-host.json，桌宠切到 Harness 窗口时按它换角色
 // - 每 1 分钟查一次余额（发消息、一轮结束时也查，30 秒内只查一次）（有 API Key 用 Key；没有就用 Harness 里登录的账号），写 <状态目录>/deepseek-quota.json
 // - 跟着 AI 出现：Harness 启动、新会话、发消息时，桌宠没开着就把它打开（用户从菜单退出后到 Harness 重开前不管；在设置 / 插件配置 autostart: false 里关掉了也不管）
-// 状态目录默认 /tmp/crosspet，可在插件配置里改 stateDir。插件只观察，不改变 DeepSeek 的任何行为。
-import { appendFile, mkdir, readFile, rename, writeFile } from "node:fs/promises";
-import { existsSync, readFileSync, statSync } from "node:fs";
-import { spawn } from "node:child_process";
+// 状态目录默认 ~/.crosspet，可在插件配置里改 stateDir。插件只观察，不改变 DeepSeek 的任何行为。
 import { join } from "node:path";
 import { homedir } from "node:os";
+import { request } from "node:http";
 import { lowThresholds, summarize } from "./balance.js";
 
 export const name = "crosspet";
@@ -58,19 +56,28 @@ function failed(result) {
   return result.isError === true || result.is_error === true || result.ok === false;
 }
 
+function relay(action, data) {
+  const { promise, resolve, reject } = Promise.withResolvers();
+  request({
+    socketPath: join(homedir, ".crosspet/relay.sock"),
+    path: `/crosspet/${action}`,
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(data)
+  }, res => {
+    const chunks = [];
+    res.on("data", chunk => chunks.push(chunk));
+    res.on("end", () => (res.statusCode === 200 ? resolve : reject)(JSON.parse(Buffer.concat(chunks))));
+  });
+  return promise;
+}
+
 export function apply(ctx, config = {}) {
-  const data = process.env.CROSSPET_DATA_DIR || join(process.env.LOCALAPPDATA || join(homedir(), "AppData", "Local"), "CrossPet");
-  const dir = config.stateDir || process.env.CROSSPET_STATE_DIR || (process.platform === "win32" ? join(data, "state") : "/tmp/crosspet");
   const lowBalance = lowThresholds(config.lowBalance);  // 按币种的门槛，见 balance.js
   let tools = 0;
 
-  let writes = 0;
-  async function writeNow(file, data) {
-    await mkdir(dir, { recursive: true });
-    // 临时文件名每次不同：几次写入同时发生时（比如启动时查两次余额、连续的工作事件）不会互相抢同一个文件
-    const tmp = join(dir, `.${file}.${process.pid}.${++writes}`);
-    await writeFile(tmp, JSON.stringify(data));
-    await rename(tmp, join(dir, file));
+  function writeNow(file, data) {
+    return relay("write", { file, data });
   }
   // 同一个文件的写入按先后排队：不排队时两次写入同时进行、谁最后改名落盘不一定，
   // 比如一轮开头写的「听」可能晚于换模型后的收尾落盘，把她盖回「听」（测试里约七次一次）
@@ -86,7 +93,6 @@ export function apply(ctx, config = {}) {
   let character = ID;
   // 最近一次请求走的服务商：记在 <状态目录>/deepseek-host.json，Harness 重新打开、还没发消息时先按上次的算
   let provider = null;
-  try { provider = JSON.parse(readFileSync(join(dir, `${ID}-host.json`), "utf8")).provider || null; } catch {}
   function noteRoute(session) {
     let route;
     try { route = session?.requestContext?.(); } catch { return; }
@@ -107,11 +113,7 @@ export function apply(ctx, config = {}) {
       .catch(() => {});
     // 中途换了模型：一轮开头（agent/pre-step 不带会话，看不到换了模型）已经记到了换下来的那个角色身上，
     // 后面的工具、完成都记到新角色，换下来的就一直停在听 / 思考。别的会话还在用她干活时不动她
-    if (next !== prev && !busyElsewhere(prev, session?.id)) state("idle", "Stop", "", prev);
-  }
-  function busyElsewhere(who, sid) {
-    const now = Date.now() / 1000;
-    return Object.entries(perChar[who] || {}).some(([id, s]) => id !== sid && s.event !== "Stop" && now - s.ts < 600);
+    if (next !== prev) state("idle", "Stop", "", prev);
   }
 
   let seenAt = 0;
@@ -119,7 +121,7 @@ export function apply(ctx, config = {}) {
   function state(pose, event, tool = "", who = character) {
     if (Date.now() - seenAt > 10000) {   // 心跳：最近一次收到消息（桌宠记下来，设置和反馈里看）
       seenAt = Date.now();
-      mkdir(dir, { recursive: true }).then(() => writeFile(join(dir, "seen-deepseek"), String(Math.floor(seenAt / 1000)))).catch(() => {});
+      writeNow("seen-deepseek", Math.floor(seenAt / 1000)).catch(() => {});
     }
     ledger(event, tool, "shown", `${who} ${pose}`);
     const s = { pose, event, tool, ts: Date.now() / 1000 };
@@ -131,82 +133,18 @@ export function apply(ctx, config = {}) {
     clientChain = clientChain.then(() => main).then(() => writeJson(`${who}@${CLIENT}-state.json`, { ...s, client: CLIENT })).catch(warn);
   }
 
-  // ---- 跟着 AI 出现 ----
-  // 桌宠在跑时把自己的进程号写在 <状态目录>/pet.pid；从菜单手动退出时在数据目录写 user-quit（Harness 重开或重启电脑后作废），
-  // 设置里关掉时写 ai-autostart-off。用独立进程打开（detached），Harness 退出时桌宠不会被一起关掉
-  const appData = join(homedir(), "Library/Application Support/CrossPet");
-
   // ---- 事件记录（反馈「AI 干活时她没反应」用）：数据目录 events/deepseek.jsonl，格式和 crosspet-hook.py 一样（见 docs/架构.md「记录」）。
   // 只记事件名、工具名、结果，不记消息和工具参数；只留最近 200 行。插件只有一个进程，按顺序排队写就行
-  const ledgerDir = join(config.dataDir || (process.env.CROSSPET_DATA_DIR ? data : appData), "events");
   let ledgerChain = Promise.resolve();
   function ledger(ev, tool, result, detail) {
-    const line = JSON.stringify({ t: Math.round(Date.now() / 10) / 100, ev, tool: String(tool || "").toLowerCase().slice(0, 60), sid: "", turn: false, result, detail });
-    const file = join(ledgerDir, `${ID}.jsonl`);
-    ledgerChain = ledgerChain.then(async () => {
-      await mkdir(ledgerDir, { recursive: true });
-      await appendFile(file, line + "\n");
-      const rows = (await readFile(file, "utf8")).split("\n").filter(Boolean);
-      if (rows.length > 240) {
-        const tmp = join(ledgerDir, `.${ID}.${process.pid}.tmp`);
-        await writeFile(tmp, rows.slice(-200).join("\n") + "\n");
-        await rename(tmp, file);
-      }
-    }).catch(() => {});   // 记录写不了不能影响插件本身
+    ledgerChain = ledgerChain.then(() =>
+      relay("ledger", { name: ID, ev, tool, sid, result, detail, turn: false }),
+    ).catch(() => {});   // 记录写不了不能影响插件本身
   }
-  let lastEnsure = 0;
-  function noteAutostart(source, result) {  // 写进 <状态目录>/autostart.txt，排查「为什么没出来」用
-    const at = new Date().toLocaleString("zh-CN", { hour12: false });
-    // Windows 上带 BOM：系统自带的 PowerShell 5 没有 BOM 就按 GBK 读，中文会乱码
-    mkdir(dir, { recursive: true }).then(() => writeFile(join(dir, "autostart.txt"), `${at} deepseek ${source}：${result}\n`)).catch(() => {});
-  }
-  function ensurePet(source) {
-    if (config.autostart === false) return noteAutostart(source, "不打开：插件配置里 autostart 是 false");
-    if (Date.now() - lastEnsure < 30000) return;
-    lastEnsure = Date.now();
-    try {
-      // 手动退出过：Harness 是在那之后才打开的（关掉重开过、或者重启过电脑）就作废，否则先不管
-      const quitFlag = join(appData, "user-quit");
-      if (existsSync(quitFlag)) {
-        const hm = (ms) => new Date(ms).toLocaleTimeString("zh-CN", { hour12: false });
-        const started = Date.now() - process.uptime() * 1000, quitAt = statSync(quitFlag).mtimeMs;
-        if (started < quitAt)
-          return noteAutostart(source, `不打开：从菜单手动退出过，Harness 是在那之前就开着的（Harness 打开于 ${hm(started)}，退出于 ${hm(quitAt)}）`);
-      }
-      if (existsSync(join(appData, "ai-autostart-off"))) return noteAutostart(source, "不打开：设置里关掉了「AI 开始工作时自动出现」");
-      try {
-        process.kill(Number(readFileSync(join(dir, "pet.pid"), "utf8").trim()), 0);
-        return noteAutostart(source, "已经在跑");
-      } catch (e) {
-        if (e?.code === "EPERM") return noteAutostart(source, "已经在跑");
-      }
-      let child;
-      if (process.platform === "win32") {
-        const exe = join(process.env.LOCALAPPDATA || join(homedir(), "AppData", "Local"), "Programs", "CrossPet", "CrossPet.exe");
-        if (!existsSync(exe)) return noteAutostart(source, `不打开：没找到 ${exe}`);
-        // 交给资源管理器打开（和从开始菜单打开一样），不带上 Harness 的进程环境；理由同 crosspet-hook.py 的 ensure_pet
-        const explorer = join(process.env.SystemRoot || "C:\\Windows", "explorer.exe");
-        child = spawn(explorer, [exe], { detached: true, stdio: "ignore" });
-      } else if (process.platform === "darwin") {
-        child = spawn("/usr/bin/open", ["-g", "-b", "io.github.crosspet"], { detached: true, stdio: "ignore" });
-      } else return;
-      child.on("error", (e) => noteAutostart(source, `打开失败：${String(e?.message ?? e)}`));
-      child.unref();
-      noteAutostart(source, "已打开");
-    } catch (e) {
-      noteAutostart(source, `出错：${String(e?.message ?? e)}`);
-      ctx.logger?.warn?.(`crosspet: 打开桌宠失败 ${String(e?.message ?? e)}`);
-    }
-  }
-  ctx.effect(() => {
-    const timer = setTimeout(() => ensurePet("Harness 启动"), 2500);  // 稍微错开 Harness 自己的启动
-    return () => clearTimeout(timer);
-  }, "crosspet: open pet with Harness");
 
-  ctx.on("agent/created", () => { state("idle", "SessionStart"); ensurePet("新会话"); });
+  ctx.on("agent/created", () => { state("idle", "SessionStart"); });
   ctx.on("agent/pre-step", async ({ messages }, next) => {
     if (messages?.length) {
-      ensurePet("发消息");
       tools = 0;
       state("listening", "UserPromptSubmit");
       pollBalanceSoon();   // 充完值回来一说话，余额马上跟上
@@ -242,26 +180,19 @@ export function apply(ctx, config = {}) {
   // ---- 多会话：按对话另记 <角色>-sessions.json（{会话id: {pose, event, ts, client}}）----
   // 好几个对话同时在干活时桌宠演「手忙脚乱」，每个对话一张小卡片。全靠 session/event：每条都带着是哪个对话，
   // 一轮开始 / 调工具 / 工具结果 / 请求授权 / 一轮结束都有。子任务（subagent）的会话不算单独的对话
-  const perChar = {};      // 角色 → {会话id: 状态}
   const turnTools = {};    // 会话id → 这一轮用了几次工具
-  let sessionsDirty = new Set(), sessionsTimer = null;
   function noteSession(session, pose, ev) {
     const header = session?.header;
     if (!session?.id || header?.origin === "subagent" || header?.parentSession !== undefined) return;
     let who = ID;
     try { const r = session.requestContext?.(); if (r?.provider || r?.model) who = characterFor(r.provider, r.model, custom); } catch {}
     const now = Date.now() / 1000;
-    for (const [c, map] of Object.entries(perChar)) if (c !== who && map[session.id]) { delete map[session.id]; sessionsDirty.add(c); }   // 中途换了模型
-    const map = (perChar[who] ??= {});
-    map[session.id] = { pose, event: ev, ts: now, client: CLIENT };
-    for (const [k, v] of Object.entries(map)) if (now - v.ts > 600) delete map[k];
-    sessionsDirty.add(who);
-    // 合并 0.2 秒内的连续事件再写盘
-    sessionsTimer ??= setTimeout(() => {
-      sessionsTimer = null;
-      for (const c of sessionsDirty) writeJson(`${c}-sessions.json`, perChar[c] || {}).catch(() => {});
-      sessionsDirty = new Set();
-    }, 200);
+    relay("session/update", {
+      who,
+      sid: session.id,
+      state: { pose, event: ev, ts: now },
+      client: CLIENT,
+    }).catch(() => {});
   }
   function sessionPose(session, event) {
     const sid = session?.id, d = event?.data ?? {};

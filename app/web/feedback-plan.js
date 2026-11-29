@@ -84,7 +84,7 @@
     return lines.slice(-max).join('\n')
   }
 
-  const hms = t => { const d = new Date(Number(t) * 1000); return [d.getHours(), d.getMinutes(), d.getSeconds()].map(n => String(n).padStart(2, '0')).join(':') }
+  const hms = t => { const d = new Date(Number(t)); return [d.getHours(), d.getMinutes(), d.getSeconds()].map(n => String(n).padStart(2, '0')).join(':') }
   function parseJsonl(text) {
     return String(text || '').split('\n').map(l => { try { return l.trim() ? JSON.parse(l) : null } catch { return null } }).filter(Boolean)
   }

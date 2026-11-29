@@ -5,7 +5,7 @@ import WebKit
 
 extension App {
     // MARK: 跟着 AI 出现
-    // 接入的 AI 开始工作时，钩子脚本 / DSH 插件发现桌宠没在跑就把它打开（看 /tmp/crosspet/pet.pid）。
+    // 接入的 AI 开始工作时，钩子脚本 / DSH 插件发现桌宠没在跑就把它打开（看 ~/.crosspet/pet.pid）。
     // 从菜单手动退出 = 这会儿不想看到它：记下 user-quit（看文件修改时间），在那之前就开着的 AI 不再把它拉起来；
     // AI 程序关掉重开、重启电脑后就作废，自己打开桌宠也会清掉。
     // 设置里关掉「AI 开始工作时自动出现」= 写 ai-autostart-off。两个记号都放在 Application Support，重启电脑也不丢。

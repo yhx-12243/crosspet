@@ -604,7 +604,7 @@ Expected: `已编译：…/build/CrossPet.app`，无 error
 
 - [ ] **Step 3: 实测（在自己 Mac 上）**
 
-按 `crosspet-probe-launches-real-app` 的规矩：先退出 ~/Applications 里的 CrossPet，再 `open build/CrossPet.app`，测完退出它、重新打开 ~/Applications/CrossPet.app，确认只剩一个进程且 `/tmp/crosspet/pet.pid` 对；开发版启动会把网页同步进 Application Support，测完用 `rsync -a --delete ~/Applications/CrossPet.app/Contents/Resources/web/ ~/Library/Application\ Support/CrossPet/web/` 恢复。
+按 `crosspet-probe-launches-real-app` 的规矩：先退出 ~/Applications 里的 CrossPet，再 `open build/CrossPet.app`，测完退出它、重新打开 ~/Applications/CrossPet.app，确认只剩一个进程且 `~/.crosspet/pet.pid` 对；开发版启动会把网页同步进 Application Support，测完用 `rsync -a --delete ~/Applications/CrossPet.app/Contents/Resources/web/ ~/Library/Application\ Support/CrossPet/web/` 恢复。
 检查：设置里打开开关 → 右键（当前是 GPT）有「会重置吗？」，点了她先想再答（现在接口全空，应说 none 档带天数）；换成 Claude 右键没有这一项；关掉开关后 GPT 右键也没有。**特别确认 Mac 的网页（file://）能 fetch 到接口**：若她答 offline 档，在开发者控制台里看 `resetsData`，确认是跨域被拦还是网络问题，再决定改法（不要猜）。
 
 - [ ] **Step 4: 提交**
