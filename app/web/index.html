@@ -289,7 +289,7 @@ const MOTION = {
 }
 const LOCAL_LINES = {
   idle: ['……', '在呢'], pat: ['嘿嘿', '（蹭蹭）'], surprised: ['诶？！'], hum: ['♪～'], stretch: ['伸个懒腰～'],
-  yawn: ['哈啊……'], sleeping: ['zZz'], tired: ['有点累了…'],
+  yawn: ['哈啊……'], sleeping: ['zZz'], wake: ['唔…你回来啦'], tired: ['有点累了…'],
   peakStart: ['高峰到了，换身衣服干活～'], valleyStart: ['空闲时段，半价啦～换身轻松的'],   // 按时段换衣服（皮肤可以自己写）
   // 久坐、喝水提醒（见「久坐、喝水提醒」；角色在 character.json 的 lines 里写了同名键就用角色的）
   remindSit: ['坐好久啦，起来走走～', '站起来伸个懒腰吧！', '起来活动一下，我等你～', '腰酸了吧？起来动一动'],
@@ -2409,7 +2409,7 @@ function handleClick(kind, x, y) {
   // 戳一下记进小本子：同摸头，额外那只交给外壳转给主桌宠（notePoke）
   if (kind === 'poke') { if (role === 'main') notePoke(mainCharacter()); else toShell({ poked: true }) }
   if (kind === 'pat' && Math.random() < EGG_CLICK_CHANCE && playEgg(true)) return
-  if (pose === 'sleeping') { show('yawn', true); say('唔…你回来啦'); return }
+  if (pose === 'sleeping') { show('yawn', true); say(pick(linesOf('wake') || [''])); return }
   if (kind === 'pat' && (sulking || angerNow() >= 20)) { coaxHer(); return }   // 生着气的时候摸她 = 哄她
   const pokePose = char()?.pokePose && hasPose(char().pokePose) ? char().pokePose : 'surprised'
   show(kind === 'poke' ? pokePose : 'pat', true)

@@ -12,7 +12,7 @@ import unittest
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-HOOK = Path(__file__).resolve().parent.parent / "integrations" / "crosspet-hook.py"
+HOOK = Path(__file__).resolve().parent.parent / "integrations/crosspet-hook.py"
 
 
 class HookLedgerTest(unittest.TestCase):
@@ -41,7 +41,7 @@ class HookLedgerTest(unittest.TestCase):
         self.run_hook(ev, host)
 
     def lines(self, integration):
-        p = self.data / "events" / f"{integration}.jsonl"
+        p = self.data / f"events/{integration}.jsonl"
         return [json.loads(l) for l in p.read_text(encoding="utf-8").splitlines() if l.strip()] if p.exists() else []
 
     def test_shown_event_is_recorded(self):
@@ -80,7 +80,7 @@ class HookLedgerTest(unittest.TestCase):
                   tool_response="SECRET-OUT-789", last_assistant_message="SECRET-ANSWER",
                   cwd="/Users/someone/proj-SECRET-DIR", transcript_path=str(self.transcript))
         self.send("Stop", cwd="/Users/someone/proj-SECRET-DIR", last_assistant_message="SECRET-ANSWER-2")
-        text = (self.data / "events" / "codex.jsonl").read_text(encoding="utf-8")
+        text = (self.data / "events/codex.jsonl").read_text(encoding="utf-8")
         self.assertNotIn("SECRET", text)
         self.assertNotIn(str(self.transcript), text)
 
@@ -109,7 +109,7 @@ class HookLedgerTest(unittest.TestCase):
         self.send("PreToolUse", session_id="abc-secret-session")
         last = self.lines("codex")[-1]
         self.assertEqual(last["sid"], hashlib.sha1(b"abc-secret-session").hexdigest()[:6])
-        self.assertNotIn("abc-secret-session", (self.data / "events" / "codex.jsonl").read_text())
+        self.assertNotIn("abc-secret-session", (self.data / "events/codex.jsonl").read_text())
 
 
 if __name__ == "__main__":

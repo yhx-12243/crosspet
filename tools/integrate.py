@@ -23,7 +23,7 @@ from pathlib import Path
 
 HOME = Path.home()
 REPO = Path(__file__).resolve().parent.parent
-SUPPORT = Path(os.environ.get("CROSSPET_DATA_DIR") or (str(Path(os.environ.get("LOCALAPPDATA", str(HOME / "AppData/Local"))) / "CrossPet") if os.name == "nt" else str(HOME / "Library/Application Support/CrossPet")))
+SUPPORT = Path(os.getenv("CROSSPET_DATA_DIR", Path(os.getenv("LOCALAPPDATA", HOME / "AppData/Local")) / "CrossPet" if os.name == "nt" else HOME / "Library/Application Support/CrossPet"))
 MARK = "crosspet-hook.py"
 
 
@@ -185,7 +185,7 @@ def found(path: Path, app: str, ours: tuple = (), quiet: bool = False) -> bool:
 
 # ---- Claude Code ----
 # 各 AI 的配置目录都可以用环境变量挪走：CLAUDE_CONFIG_DIR、CODEX_HOME、DSH_HOME，没设就用用户目录下的默认位置
-CLAUDE_HOME = Path(os.environ.get("CLAUDE_CONFIG_DIR") or HOME / ".claude")
+CLAUDE_HOME = Path(os.getenv("CLAUDE_CONFIG_DIR", HOME / ".claude"))
 CLAUDE_SETTINGS = CLAUDE_HOME / "settings.json"
 CLAUDE_MOD_DIR = CLAUDE_HOME / "mods/crosspet"
 CLAUDE_OURS = ("settings.json", "mods")
@@ -340,7 +340,7 @@ def heal() -> list:
 
 
 # ---- Codex ----
-CODEX_HOOKS = Path(os.environ.get("CODEX_HOME", str(HOME / ".codex"))) / "hooks.json"
+CODEX_HOOKS = Path(os.getenv("CODEX_HOME", HOME / ".codex")) / "hooks.json"
 
 
 def codex(install: bool) -> None:
@@ -363,14 +363,14 @@ def dsh_profile() -> Path:
     """DeepSeek Harness 当前的 profile 目录。home 和 profile 名都可能不一样（有的机器只有 profiles/web），
     所以不写死：DSH_PROFILE_DIR / DSH_PROFILE 环境变量优先；否则先找已经接入过 CrossPet 的，
     再找 desktop，再取最近改过的那个。一个都没有时返回默认位置（用来提示）"""
-    if os.environ.get("DSH_PROFILE_DIR"):
-        return Path(os.environ["DSH_PROFILE_DIR"])
-    if os.environ.get("DSH_HOME"):
-        homes = [Path(os.environ["DSH_HOME"])]  # 设了就只认它
+    if p := os.getenv("DSH_PROFILE_DIR"):
+        return Path(p)
+    if p := os.getenv("DSH_HOME"):
+        homes = [Path(p)]  # 设了就只认它
     else:
         homes = [HOME / ".dsh"]
-        if os.name == "nt" and os.environ.get("APPDATA"):
-            homes.append(Path(os.environ["APPDATA"]) / "dsh-desktop/harness")
+		if os.name == "nt" and (p := os.getenv("APPDATA")):
+            homes.append(Path(p) / "dsh-desktop/harness")
     profiles = []
     for home in homes:
         try:
@@ -381,7 +381,7 @@ def dsh_profile() -> Path:
             pass
     if not profiles:
         return homes[0] / "profiles/desktop"
-    wanted = os.environ.get("DSH_PROFILE")
+    wanted = os.getenv("DSH_PROFILE")
     for p in profiles:
         if wanted and p.name == wanted:
             return p
@@ -599,7 +599,7 @@ def deepseek(install: bool) -> None:
 # 国际版 ~/.workbuddy-ai，国内版 ~/.workbuddy（专享版另有名字，可用 WORKBUDDY_CONFIG_DIR 指定）。
 # 每条事件都带当前模型名，钩子脚本按它选角色（crosspet-hook.py workbuddy）
 def workbuddy_dirs() -> list:
-    env = os.environ.get("WORKBUDDY_CONFIG_DIR")
+    env = os.getenv("WORKBUDDY_CONFIG_DIR")
     dirs = [Path(env)] if env else [HOME / ".workbuddy-ai", HOME / ".workbuddy"]
     # 智能体真正用的目录里会有它自己的东西（下载的组件、记忆、人设文件）；只有 device-id、logs 的不算
     return [d for d in dirs if any((d / n).exists() for n in ("binaries", "memory", "SOUL.md"))]
@@ -762,7 +762,7 @@ def has_trae() -> bool:
 # 只看不拦的事件不等钩子跑完（fire and forget），所以不拖慢它；能拦的三个（PreToolUse、Stop、UserPromptSubmit）钩子退出码 0 = 放行。
 # TOML 没有现成的库能原样保留注释和格式，所以 CrossPet 的条目整段写在两行标记之间，撤销时按标记删掉这一段。
 # Kimi 客户端（桌面 App）没有会员时在云端干活，本机不触发钩子；只靠「切到 Kimi 客户端时换成她」（character.json 的 apps）。
-KIMI_HOME = Path(os.environ.get("KIMI_CODE_HOME") or HOME / ".kimi-code")
+KIMI_HOME = Path(os.getenv("KIMI_CODE_HOME", HOME / ".kimi-code"))
 KIMI_CONFIG = KIMI_HOME / "config.toml"
 KIMI_BLOCK_START = "# >>> CrossPet 桌宠（crosspet-hook.py）：撤销接入时会删掉这一段 >>>"
 KIMI_BLOCK_END = "# <<< CrossPet <<<"
@@ -840,8 +840,8 @@ def kimi(install: bool) -> None:
 # CrossPet 单独占一个文件 crosspet.json：接入就写这个文件，撤销就删掉，不碰用户自己的钩子文件。
 # 它也会读 ~/.claude/settings.json 的钩子：钩子脚本看到 GROK_HOOK_EVENT 时会把那边触发的丢掉（见 crosspet-hook.py）。
 # 新文件夹第一次用要先「信任」（/hooks-trust），之前个人钩子也不跑；grok -p 无界面运行时当作已信任
-GROK_HOME = Path(os.environ.get("GROK_HOME") or HOME / ".grok")
-GROK_HOOKS = GROK_HOME / "hooks" / "crosspet.json"
+GROK_HOME = Path(os.getenv("GROK_HOME", HOME / ".grok"))
+GROK_HOOKS = GROK_HOME / "hooks/crosspet.json"
 
 
 def grok(install: bool) -> None:
@@ -901,7 +901,7 @@ def has_antigravity() -> bool:
 # 用 Hermes 的 Python 插件（不是 config.yaml 里的 shell 钩子：那个每条命令第一次都要你点同意，网关里还不生效）。
 # 插件放在 <HERMES_HOME>/plugins/crosspet/，要写进 config.yaml 的 plugins.enabled 才会加载：
 # 有 hermes 命令就用 `hermes plugins enable crosspet`，没有就小心地改文本（看不懂的写法不动，提示你手动开）
-HERMES_HOME = Path(os.environ.get("HERMES_HOME") or (str(Path(os.environ.get("LOCALAPPDATA", str(HOME / "AppData/Local"))) / "hermes") if os.name == "nt" else str(HOME / ".hermes")))
+HERMES_HOME = Path(os.getenv("HERMES_HOME", Path(os.getenv("LOCALAPPDATA", HOME / "AppData/Local")) / "hermes" if os.name == "nt" else HOME / ".hermes"))
 HERMES_PLUGIN = HERMES_HOME / "plugins/crosspet"
 HERMES_CONFIG = HERMES_HOME / "config.yaml"
 
@@ -994,8 +994,8 @@ def has_hermes() -> bool:
 
 # ---- OpenCode ----
 # V2 自动发现全局 plugins 目录里的单个 JS 文件，不用改 opencode.json；插件通过 setup() 注册。
-OPENCODE_HOME = Path(os.environ.get("OPENCODE_CONFIG_DIR") or HOME / ".config" / "opencode")
-OPENCODE_PLUGIN = OPENCODE_HOME / "plugins" / "crosspet.js"
+OPENCODE_HOME = Path(os.getenv("OPENCODE_CONFIG_DIR", HOME / ".config/opencode"))
+OPENCODE_PLUGIN = OPENCODE_HOME / "plugins/crosspet.js"
 OPENCODE_MARK = "CrossPet × OpenCode"
 
 
@@ -1024,7 +1024,7 @@ def opencode(install: bool) -> None:
 # ---- Cursor ----
 # Cursor 的 hooks.json 是扁平的：每个事件直接是命令数组，不是 Codex / Claude 那种 {hooks:[...]} 分组。
 CURSOR_MARK = "crosspet-cursor-bridge.py"
-CURSOR_HOOKS = HOME / ".cursor" / "hooks.json"
+CURSOR_HOOKS = HOME / ".cursor/hooks.json"
 
 
 def load_cursor_template() -> dict:
@@ -1150,7 +1150,7 @@ def cursor(install: bool) -> None:
 
 # ---- CC GUI（官方插件 SDK 的统一生命周期，不依赖各 CLI 是否提供 hooks）----
 # 便携版可用 CROSSPET_CCGUI_HOME 指向 portable-data.json 的 appHome。
-CCGUI_HOME = Path(os.environ.get("CROSSPET_CCGUI_HOME") or HOME / ".ccgui-next")
+CCGUI_HOME = Path(os.getenv("CROSSPET_CCGUI_HOME", HOME / ".ccgui-next"))
 
 
 @contextlib.contextmanager
@@ -1366,7 +1366,7 @@ def file_state(p: Path, marker_ok=None) -> str:
 
 
 def env_line(*names) -> str:
-    vals = [f"{n}={short(os.environ[n])}" for n in names if os.environ.get(n)]
+	vals = [f"{n}={short(p)}" for n in names if (p := os.getenv(n))]
     return "，".join(vals) if vals else "无"
 
 
@@ -1414,14 +1414,14 @@ def codex_programs() -> list:
     import shutil
     import subprocess
     cands = []
-    if os.environ.get("CROSSPET_CODEX_BIN"):
-        cands.append(os.environ["CROSSPET_CODEX_BIN"])
+    if p := os.getenv("CROSSPET_CODEX_BIN"):
+        cands.append(p)
     if os.name == "nt":
         for name in ("codex.exe", "codex.cmd"):
             p = shutil.which(name)
             if p:
                 cands.append(p)
-        appdata = os.environ.get("APPDATA", "")
+        appdata = os.getenv("APPDATA", "")
         if appdata:
             cands.append(os.path.join(appdata, "npm", "codex.cmd"))
         try:   # Codex 桌面版开着时，它的 codex.exe 在跑：拿到真实路径（装在受保护目录里也能拿到）
@@ -1455,7 +1455,7 @@ def codex_programs() -> list:
 def codex_warnings() -> list:
     """接入 Codex 时的提醒：配置可能不在 CrossPet 写的地方"""
     warn = []
-    if not os.environ.get("CODEX_HOME"):
+    if not os.getenv("CODEX_HOME"):
         hits = shell_profile_mentions("CODEX_HOME")
         if hits:
             warn.append(f"你在终端配置（{'、'.join(hits)}）里设了 CODEX_HOME，但 CrossPet 读不到，钩子写在了默认的 {short(CODEX_HOOKS.parent)}。"

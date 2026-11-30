@@ -45,7 +45,7 @@ class HookClientTests(unittest.TestCase):
         except FileNotFoundError:
             return None
     def ledger(self, integration):
-        p = self.data / 'events' / f'{integration}.jsonl'
+        p = self.data / f'events/{integration}.jsonl'
         return [json.loads(l) for l in p.read_text(encoding='utf-8').splitlines() if l.strip()]
 
     def test_claude_desktop_entrypoint(self):

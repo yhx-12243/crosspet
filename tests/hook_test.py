@@ -69,11 +69,11 @@ class HookModelHostTests(unittest.TestCase):
             self.fire('qwen', {'hook_event_name': event, 'session_id': 's1', 'tool_name': 'read_file'})
     # 用仓库里真实的 characters/qwen/ 验证交付物，而不只依赖 add_character 的占位图。
     # 立绘和接入是分开提交的：只有接入、还没合入素材时，这里就没有可读的角色文件，跳过而不是失败。
-    @unittest.skipUnless((REPO / 'characters' / 'qwen' / 'idle.webp').exists(),
+    @unittest.skipUnless((REPO / 'characters/qwen/idle.webp').exists(),
                          '需要 characters/qwen/ 里的真实立绘')
     def test_bundled_qwen_character_is_selected(self):
-        source = REPO / 'characters' / 'qwen'
-        target = self.data / 'characters' / 'qwen'
+        source = REPO / 'characters/qwen'
+        target = self.data / 'characters/qwen'
         target.mkdir(parents=True)
         shutil.copy2(source / 'character.json', target / 'character.json')
         shutil.copy2(source / 'idle.webp', target / 'idle.webp')
@@ -193,7 +193,7 @@ class HookGrokTests(unittest.TestCase):
     def test_claude_hook_fired_by_grok_is_dropped_when_grok_is_integrated(self):
         # 两边都接了：Grok 自己那份会演，Claude 那份丢掉，免得演两遍
         (self.grok_home / 'hooks').mkdir()
-        (self.grok_home / 'hooks' / 'crosspet.json').write_text('{"hooks": {}}', encoding='utf-8')
+        (self.grok_home / 'hooks/crosspet.json').write_text('{"hooks": {}}', encoding='utf-8')
         self.fire('claude', {'hook_event_name': 'PreToolUse', 'sessionId': 's1', 'toolName': 'read_file', 'toolInput': {}})
         self.assertIsNone(self.read('grok-state.json'))
         self.assertIsNone(self.read('claude-state.json'))
@@ -269,7 +269,7 @@ class HookTraeTests(unittest.TestCase):
     def test_claude_hook_fired_by_trae_is_dropped_when_trae_is_integrated(self):
         self.add_character('doubao')
         (self.home / '.trae-cn').mkdir()
-        (self.home / '.trae-cn' / 'hooks.json').write_text('{"version": 1, "hooks": {"Stop": [{"hooks": [{"type": "command", "command": "python3 crosspet-hook.py trae"}]}]}}', encoding='utf-8')
+        (self.home / '.trae-cn/hooks.json').write_text('{"version": 1, "hooks": {"Stop": [{"hooks": [{"type": "command", "command": "python3 crosspet-hook.py trae"}]}]}}', encoding='utf-8')
         self.fire('claude', self.ev('PreToolUse', tool_name='Read', tool_input={}))
         self.assertIsNone(self.read('doubao-state.json'))
         self.assertIsNone(self.read('claude-state.json'))

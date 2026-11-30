@@ -11,7 +11,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-HOOK = Path(__file__).resolve().parent.parent / "integrations" / "crosspet-hook.py"
+HOOK = Path(__file__).resolve().parent.parent / "integrations/crosspet-hook.py"
 
 
 class CodexTurnTest(unittest.TestCase):

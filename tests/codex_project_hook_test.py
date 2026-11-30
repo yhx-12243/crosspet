@@ -9,7 +9,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-HOOK = Path(__file__).resolve().parents[1] / "integrations" / "crosspet-hook.py"
+HOOK = Path(__file__).resolve().parents[1] / "integrations/crosspet-hook.py"
 
 
 class CodexProjectHookTests(unittest.TestCase):
@@ -17,7 +17,7 @@ class CodexProjectHookTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             codex_home = root / ".codex"
-            project = codex_home / ".chatgpt-projects" / "project-id"
+            project = codex_home / ".chatgpt-projects/project-id"
             memory = codex_home / "memories"
             state, data = root / "state", root / "data"
             for d in (project, memory, state, data):

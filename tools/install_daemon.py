@@ -15,7 +15,7 @@ from errno import EXDEV
 from io import IOBase
 from os import access, getuid, link, X_OK
 from pathlib import Path
-from shutil import _samefile, copy
+from shutil import _samefile as samefile, copy
 from subprocess import run
 from time import sleep
 from typing import NoReturn
@@ -25,7 +25,7 @@ workspace = Path(__file__).parent.parent.resolve()
 relay = workspace / 'relay'
 
 LABEL = 'io.github.crosspet.crosspetd'
-PLIST = Path.home() / 'Library/LaunchAgents' / f'{LABEL}.plist'
+PLIST = Path.home() / f'Library/LaunchAgents/{LABEL}.plist'
 SOCK = Path.home() / '.crosspet/relay.sock'
 # 各版 Chrome 的数据目录（Application Support 下）：装了哪个就给哪个放 native messaging 配置
 CHROMES = ['Google/Chrome', 'Google/Chrome Beta', 'Google/Chrome Dev', 'Google/Chrome Canary', 'Chromium']
@@ -51,8 +51,6 @@ except ImportError:
 			MAGENTA = ''
 			CYAN = ''
 	colors = C()
-
-# colors.DEFAULT_COLOR = '\x1b[39m' if can_colorize() else ''
 
 def fail(msg) -> NoReturn:
 	sys.exit(
@@ -218,7 +216,7 @@ def install(args):
 
 	dest_dir: Path = args.dest.expanduser()
 	dest = (dest_dir / 'crosspetd').resolve()
-	if _samefile(source, dest):
+	if samefile(source, dest):
 		say(f'{source} 和 {dest} 为同一文件，不用复制')
 	elif check_same_content(source, dest):
 		say(f'{source} 和 {dest} 内容一样，不用复制')

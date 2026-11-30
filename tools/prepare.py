@@ -18,10 +18,10 @@ import hairgap  # noqa: E402
 
 CHARACTERS = Path(__file__).resolve().parent.parent / "characters"
 TARGET_H = 640
-BG_MIN = int(os.environ.get("BG_MIN", 215))
-BG_SPREAD = int(os.environ.get("BG_SPREAD", 28))
+BG_MIN = int(os.getenv("BG_MIN", 215))
+BG_SPREAD = int(os.getenv("BG_SPREAD", 28))
 # 配合严格的 BG_MIN / BG_SPREAD 用：先只抠很白的底（保住没描边的白花边、白围裙），再把紧贴着底、几像素以内的浅色光晕也去掉
-BG_HALO = int(os.environ.get("BG_HALO", 0))
+BG_HALO = int(os.getenv("BG_HALO", 0))
 
 
 def background_mask(im: Image.Image) -> Image.Image:
@@ -35,7 +35,7 @@ def background_mask(im: Image.Image) -> Image.Image:
         q.extend([(x, 0), (x, h - 1)])
     # 贴边立绘（edge_left / edge_right）有一条边框是从人物身上切过去的：那条边不当背景的起点，
     # 不然贴着切口的白衣服、白头发会被当成白底一路抠进去。用 SKIP_EDGE=left / right 指定
-    skip = os.environ.get("SKIP_EDGE", "")
+    skip = os.getenv("SKIP_EDGE", "")
     for y in range(h):
         if skip != "left":
             q.append((0, y))
@@ -196,7 +196,7 @@ def soften_alpha(im: Image.Image, side: str) -> Image.Image:
 
 def prepare(src: str, character: str, name: str) -> Path:
     im = Image.open(src).convert("RGBA")
-    skip = os.environ.get("SKIP_EDGE", "")
+    skip = os.getenv("SKIP_EDGE", "")
     if skip in ("left", "right"):
         # 切口那一侧，原图常留着几列白边：先裁掉（大半是白的列），不然不从那侧抠底时会留成一条白线
         a = np.array(im.convert("RGB")).astype(int)

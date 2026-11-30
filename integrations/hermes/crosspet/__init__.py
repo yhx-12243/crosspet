@@ -32,7 +32,7 @@ def _hook_path() -> str:
     except Exception:
         pass
     if os.name == "nt":
-        return str(Path(os.getenv("LOCALAPPDATA", str(Path.home() / "AppData/Local"))) / "CrossPet" / "crosspet-hook.py")
+        return str(Path(os.getenv("LOCALAPPDATA", str(Path.home() / "AppData/Local"))) / "CrossPet/crosspet-hook.py")
     return str(Path.home() / "Library/Application Support/CrossPet/crosspet-hook.py")
 
 

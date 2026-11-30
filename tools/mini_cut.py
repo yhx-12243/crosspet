@@ -110,7 +110,7 @@ def scaled(im, k):
 
 def sheet_path(batch, st, cid, pose, use):
     if pose in use:
-        p = art.batch_dir(batch) / "成品" / f"{cid}__{pose}__v{use[pose]}.png"
+        p = art.batch_dir(batch) / f"成品/{cid}__{pose}__v{use[pose]}.png"
         return p if p.exists() else None
     return art.done_path(batch, st, cid, pose)
 

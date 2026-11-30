@@ -46,7 +46,7 @@ def base_source(batch, st, cid, base_pose):
 
 def read_pose(pose, cid=""):
     spec = _read_pose(pose, cid)
-    p = art.ART / "姿态" / f"{pose}.md"
+    p = art.ART / f"姿态/{pose}.md"
     meta = dict(art.re.findall(r"^([^\s:#]+): *(.+)$", p.read_text(), art.re.M)) if p.exists() else {}
     spec["style"] = meta.get("风格参考", "").strip() or None
     return spec
@@ -70,14 +70,14 @@ def write_md(batch, item, ch, title, attach, blocks):
     if item.get("notes"):
         md += ["", "## 上次退回的原因（这次一定要改掉）", ""] + [f"- {n}" for n in item["notes"]]
     md += ["", "## 提示词", "", "```text", "\n\n".join(blocks), "```", ""]
-    p = art.batch_dir(batch) / "提示词" / f"{ch['id']}__{item['pose']}.md"
+    p = art.batch_dir(batch) / f"提示词/{ch['id']}__{item['pose']}.md"
     p.parent.mkdir(parents=True, exist_ok=True)
     p.write_text("\n".join(md))
 
 
 def own_mini(cid):
     """角色文件写了「迷你: 自己画」的皮肤：小帮手不照原版改衣服，像新角色一样按她自己的动作画（比如降智龙崽）"""
-    p = art.ART / "角色" / f"{cid}.md"
+    p = art.ART / f"角色/{cid}.md"
     return p.exists() and bool(art.re.search(r"^迷你: *自己画\s*$", p.read_text(), art.re.M))
 
 
@@ -99,7 +99,7 @@ def write_prompt(batch, st, item):
         return write_md(batch, item, ch, pose["title"] + "（皮肤：拿原版改衣服）", attach, blocks)
     _write_prompt(batch, st, item)   # 原版：照常出题，再补上画风参考
     if pose["style"] and ch["id"] not in Path(pose["style"]).stem.split("-"):
-        p = art.batch_dir(batch) / "提示词" / f"{ch['id']}__{pose['pose']}.md"
+        p = art.batch_dir(batch) / f"提示词/{ch['id']}__{pose['pose']}.md"
         t = p.read_text().split("\n")
         k = max(i for i, line in enumerate(t) if art.re.match(r"  \d+\. `", line))
         n = int(art.re.match(r"  (\d+)\.", t[k]).group(1)) + 1

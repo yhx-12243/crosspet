@@ -32,7 +32,7 @@ STATES = ["待画", "机检不过", "待验收", "退回", "通过", "已导入"
 # ---------------- 读规格 ----------------
 
 def read_character(cid):
-    p = ART / "角色" / f"{cid}.md"
+    p = ART / f"角色/{cid}.md"
     if not p.exists():
         sys.exit(f"没有角色 {cid}（art/角色/{cid}.md）")
     t = p.read_text()
@@ -47,8 +47,8 @@ def read_character(cid):
 
 def read_pose(pose, cid=""):
     """彩蛋角色（egg-…）的 pop / pretend / caught / bye / escape 用 姿态/彩蛋/ 里的（bye 和普通角色的道别同名）"""
-    egg = ART / "姿态" / "彩蛋" / f"{pose}.md"
-    p = egg if cid.startswith("egg-") and egg.exists() else ART / "姿态" / f"{pose}.md"
+    egg = ART / f"姿态/彩蛋/{pose}.md"
+    p = egg if cid.startswith("egg-") and egg.exists() else ART / f"姿态/{pose}.md"
     if not p.exists():
         sys.exit(f"没有姿态 {pose}（art/姿态/{pose}.md）")
     t = p.read_text()
@@ -61,7 +61,7 @@ def read_pose(pose, cid=""):
 
 
 def rule(name, **kw):
-    t = (ART / "规则" / f"{name}.txt").read_text().strip()
+    t = (ART / f"规则/{name}.txt").read_text().strip()
     for k, v in kw.items():
         t = t.replace("{" + k + "}", v)
     return t
@@ -70,7 +70,7 @@ def rule(name, **kw):
 def shipped_characters():
     out = []
     for f in sorted(CHARACTERS.glob("*/character.json")):
-        if not json.loads(f.read_text()).get("egg") and (ART / "角色" / f"{f.parent.name}.md").exists():
+        if not json.loads(f.read_text()).get("egg") and (ART / f"角色/{f.parent.name}.md").exists():
             out.append(f.parent.name)
     return out
 
@@ -117,7 +117,7 @@ def done_path(batch, st, cid, pose):
 
 
 def done_pattern(batch, cid, pose):
-    return batch_dir(batch) / "成品" / f"{cid}__{pose}__vN.png"
+    return batch_dir(batch) / f"成品/{cid}__{pose}__vN.png"
 
 
 def archive_latest(cid, pose):
@@ -128,7 +128,7 @@ def archive_latest(cid, pose):
 
 def existing_image(cid, pose):
     """这个角色这个姿态现在用的原图：存档的最新一版 → 老的 raw/ → 处理过的 webp"""
-    for p in [archive_latest(cid, pose), CHARACTERS / cid / "raw" / f"{pose}.png", CHARACTERS / cid / f"{pose}.webp"]:
+    for p in [archive_latest(cid, pose), CHARACTERS / cid / f"raw/{pose}.png", CHARACTERS / cid / f"{pose}.webp"]:
         if p and p.exists():
             return p
     return None
@@ -193,7 +193,7 @@ def write_prompt(batch, st, item):
     if item.get("notes"):
         md += ["", "## 上次退回的原因（这次一定要改掉）", ""] + [f"- {n}" for n in item["notes"]]
     md += ["", "## 提示词", "", "```text", "\n\n".join(blocks), "```", ""]
-    p = batch_dir(batch) / "提示词" / f"{ch['id']}__{pose['pose']}.md"
+    p = batch_dir(batch) / f"提示词/"{ch['id']}__{pose['pose']}.md"
     p.parent.mkdir(parents=True, exist_ok=True)
     p.write_text("\n".join(md))
 
@@ -319,7 +319,7 @@ def thumb(batch, p):
     import hashlib
     p = Path(p)
     key = hashlib.md5(f"{p.resolve()}|{p.stat().st_mtime_ns}".encode()).hexdigest()[:16]
-    out = batch_dir(batch) / "缩略图" / f"{p.stem}-{key}.webp"
+    out = batch_dir(batch) / f"缩略图/{p.stem}-{key}.webp"
     if not out.exists():
         out.parent.mkdir(exist_ok=True)
         im = Image.open(p).convert("RGBA")
@@ -561,7 +561,7 @@ def cmd_import(args):
         for kv in read_pose(pose, cid)["import"].split():
             k, _, val = kv.partition("=")
             env[k] = val
-        subprocess.run([sys.executable, str(ROOT / "tools" / "prepare.py"), str(keep), cid, pose], check=True, env=env)
+        subprocess.run([sys.executable, str(ROOT / "tools/prepare.py"), str(keep), cid, pose], check=True, env=env)
         i["state"] = "已导入"
         n += 1
         more = f"，一共 {len(vs)} 版，用的是选中的 v{c[0]}" if len(vs) > 1 else ""
@@ -570,7 +570,7 @@ def cmd_import(args):
             blinks.add(cid)
     for cid in blinks:   # 眨眼帧只留眼睛那块，免得眨眼时全身抖一下
         if (CHARACTERS / cid / "idle.webp").exists() and (CHARACTERS / cid / "idle-blink.webp").exists():
-            subprocess.run([sys.executable, str(ROOT / "tools" / "fix_blink.py"), cid], check=True)
+            subprocess.run([sys.executable, str(ROOT / "tools/fix_blink.py"), cid], check=True)
     save(batch, st)
     write_sheet(batch, st)
     print(f"导入 {n} 张")

@@ -84,15 +84,11 @@ pub fn main() {
         JkmxJsonResponse::Error(c, e) => unsafe {
             copy_nonoverlapping(b"error\":".as_ptr(), buf.as_mut_ptr().add(13), 7);
             (c, serialize_err(&*e).into(), buf.get_unchecked_mut(..20))
-        }
+        },
     };
 
     unsafe {
-        copy_nonoverlapping(
-            code.as_str().as_ptr(),
-            prefix.as_mut_ptr().add(8).cast(),
-            3,
-        );
+        copy_nonoverlapping(code.as_str().as_ptr(), prefix.as_mut_ptr().add(8).cast(), 3);
     }
 
     if let Err(e) = output(prefix, &body) {

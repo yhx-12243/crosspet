@@ -11,7 +11,7 @@ import time
 import unittest
 from pathlib import Path
 
-HOOK = Path(__file__).resolve().parent.parent / "integrations" / "crosspet-hook.py"
+HOOK = Path(__file__).resolve().parent.parent / "integrations/crosspet-hook.py"
 EVENT = {"hook_event_name": "PostToolUse", "session_id": "stdin-test", "tool_name": "Bash", "cwd": "/tmp"}
 
 

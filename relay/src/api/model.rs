@@ -37,10 +37,7 @@ pub struct ModelRequest {
     model: CompactString,
 }
 
-pub fn main(
-    ModelRequest { host, sid, model }: ModelRequest,
-    now: SystemTime,
-) -> JkmxJsonResponse {
+pub fn main(ModelRequest { host, sid, model }: ModelRequest, now: SystemTime) -> JkmxJsonResponse {
     const MODEL_KEEP: usize = 50;
     const MODEL_MAX: usize = 60;
 

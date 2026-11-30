@@ -214,8 +214,8 @@ if event.get("cursor_version") and cursor_bridge_installed():
 # 就会以 claude 的名义被它触发：单独接入了 Grok（~/.grok/hooks/crosspet.json）时丢掉，免得同一件事演两遍；
 # 没接入时改成 Grok 来演，不能让 Grok 的活算到 Claude 头上
 if os.getenv("GROK_HOOK_EVENT") and character != "grok":
-    grok_home = Path(os.getenv("GROK_HOME") or Path.home() / ".grok")
-    if (grok_home / "hooks" / "crosspet.json").exists():
+    grok_home = Path(os.getenv("GROK_HOME", Path.home() / ".grok"))
+    if (grok_home / "hooks/crosspet.json").exists():
         ledger("dropped", "grok-imported-claude-hook")
         sys.exit(0)
     character = "grok"
@@ -254,7 +254,7 @@ if os.getenv("GROK_HOOK_EVENT"):
 # 例外：ChatGPT 桌面版的本地项目也放在这里（~/.codex/.chatgpt-projects/<项目>），那是你让它干的活，照常演（#38）
 if character == "gpt":
     try:
-        codex_home = Path(os.getenv("CODEX_HOME") or Path.home() / ".codex").resolve()
+        codex_home = Path(os.getenv("CODEX_HOME", Path.home() / ".codex")).resolve()
         cwd = Path(str(event.get("cwd") or "")).resolve() if event.get("cwd") else None
         projects = codex_home / ".chatgpt-projects"
         if cwd and (cwd == codex_home or codex_home in cwd.parents) and projects not in cwd.parents:

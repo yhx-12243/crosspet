@@ -11,7 +11,7 @@ import tempfile
 import time
 import unittest
 
-HOOK = Path(__file__).resolve().parent.parent / "integrations" / "crosspet-hook.py"
+HOOK = Path(__file__).resolve().parent.parent / "integrations/crosspet-hook.py"
 
 
 def hold(f):

@@ -4,7 +4,7 @@ FAKE_CODEX_MODE：exit（一启动就退出，测写 stdin 时对面已经没了
 """
 import json, os, sys, time
 
-mode = os.environ.get("FAKE_CODEX_MODE", "ok")
+mode = os.getenv("FAKE_CODEX_MODE", "ok")
 if sys.argv[1:] == ["--version"]:
     print("codex-cli 0.0.0-fake"); sys.exit(0)
 if sys.argv[1:2] != ["app-server"]:

@@ -13,8 +13,8 @@ import pathlib
 import sys
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
-SRC = pathlib.Path.home() / ".cache" / "crosspet-fonts"
-OUT = ROOT / "app" / "web" / "fonts" / "notebook"
+SRC = pathlib.Path.home() / ".cache/crosspet-fonts"
+OUT = ROOT / "app/web/fonts/notebook"
 
 # 输出名, 源文件, 下载地址（都是 SIL Open Font License 1.1）
 # 霞鹜文楷声明了保留字体名（「霞鹜」「LXGW」等）：OFL 不许改过的版本（子集也算）沿用，子集改名 Notebook Kai（RENAME）
@@ -35,7 +35,7 @@ def wanted_text() -> str:
     parts = []
     # 第二页用各人的字写留言、回复和「最近她们聊了什么」（每对台词、群聊、反应），这些文案都要进子集
     for name in ("notebook-themes.js", "notebook.js", "notebook.html", "notebook-lines.js", "notebook-friends.js", "notebook-events.js", "pair-chat.js", "pet-talk.js"):
-        parts.append((ROOT / "app" / "web" / name).read_text(encoding="utf-8"))
+        parts.append((ROOT / "app/web" / name).read_text(encoding="utf-8"))
     for cj in sorted((ROOT / "characters").glob("*/character.json")):
         try:
             c = json.loads(cj.read_text(encoding="utf-8"))

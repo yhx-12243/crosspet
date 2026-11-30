@@ -144,7 +144,7 @@ fn to_call_tool_result(res: Result<JkmxJsonResponse, JoinError>) -> CallToolResu
                     .map(|(k, v)| Value::Array(vec![Value::String(k), Value::String(v)]))
                     .collect(),
             ),
-        )
+        ),
     };
     ret.is_error = Some(is_error);
     let mut value = Map::with_capacity(2);
@@ -304,7 +304,7 @@ pub fn router() -> CrosspetService {
         model: Arc::new(serde_json::from_str(include_str!("mcp/model.json")).unwrap()),
         turn_gate: Arc::new(serde_json::from_str(include_str!("mcp/turn_gate.json")).unwrap()),
         turn_tools: Arc::new(serde_json::from_str(include_str!("mcp/turn_tools.json")).unwrap()),
-        prev: Arc::new(serde_json::from_str(include_str!("mcp/prev.json")).unwrap())
+        prev: Arc::new(serde_json::from_str(include_str!("mcp/prev.json")).unwrap()),
     };
     OUTPUT_SCHEMAS.get_or_init(|| output_schemas);
 

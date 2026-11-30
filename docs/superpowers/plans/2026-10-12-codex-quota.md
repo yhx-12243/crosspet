@@ -232,7 +232,7 @@ FAKE_CODEX_MODE：ok（两个窗口）/ single（只有一个窗口）/ auth（�
 """
 import json, os, sys, time
 
-mode = os.environ.get("FAKE_CODEX_MODE", "ok")
+mode = os.getenv("FAKE_CODEX_MODE", "ok")
 if sys.argv[1:] == ["--version"]:
     print("codex-cli 0.0.0-fake"); sys.exit(0)
 if sys.argv[1:2] != ["app-server"]:
@@ -665,14 +665,14 @@ def codex_programs() -> list:
     import shutil
     import subprocess
     cands = []
-    if os.environ.get("CROSSPET_CODEX_BIN"):
-        cands.append(os.environ["CROSSPET_CODEX_BIN"])
+    if p := os.getenv("CROSSPET_CODEX_BIN"):
+        cands.append(p)
     if os.name == "nt":
         for name in ("codex.exe", "codex.cmd"):
             p = shutil.which(name)
             if p:
                 cands.append(p)
-        appdata = os.environ.get("APPDATA", "")
+        appdata = os.getenv("APPDATA", "")
         if appdata:
             cands.append(os.path.join(appdata, "npm", "codex.cmd"))
         try:   # Codex 桌面版开着时，它的 codex.exe 在跑：拿到真实路径（装在受保护目录里也能拿到）

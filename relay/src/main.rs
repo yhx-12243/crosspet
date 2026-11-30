@@ -146,7 +146,7 @@ fn main() -> core::io::Result<()> {
 
     if std::env::args_os().nth(1).is_some() {
         api::chrome::main();
-        return Ok(())
+        return Ok(());
     }
 
     let mcp = api::mcp::router();

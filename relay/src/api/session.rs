@@ -76,9 +76,7 @@ pub fn update(SessionUpdateRequest { who, sid, mut state, client }: SessionUpdat
     sessions.retain(|_, st| state.ts - st.ts <= SESSION_KEEP);
     let entry = sessions.entry(sid).insert(state);
     let sid = entry.key();
-    let sid = CompactString::const_new(
-        unsafe { &*core::ptr::from_raw_parts::<str>(sid.as_ptr(), sid.len()) }
-    );
+    let sid = CompactString::const_new(unsafe { &*core::ptr::from_raw_parts::<str>(sid.as_ptr(), sid.len()) });
 
     (&f).rewind()?;
     serde_json::to_writer(BufWriter::new(&f), &sessions)?;

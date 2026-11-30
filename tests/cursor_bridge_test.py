@@ -12,7 +12,7 @@ import unittest
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-BRIDGE = Path(__file__).resolve().parent.parent / "integrations" / "cursor" / "crosspet-cursor-bridge.py"
+BRIDGE = Path(__file__).resolve().parent.parent / "integrations/cursor/crosspet-cursor-bridge.py"
 
 
 class CursorBridgeTest(unittest.TestCase):
