@@ -392,6 +392,7 @@ function setFx(p, instant, as) {
 function setPose(p, instant) {
   if (p === 'sleeping' && neverSleep) p = quota[charId]?.low ? 'tired' : 'idle'   // 设置里关了睡觉：AI 会话结束、闲太久都不睡，醒着待机
   if (tucked) p = `edge_${tucked}${tuckedPeek ? '_peek' : ''}`   // 缩在边上：一直扒着，别的动作等她出来再演
+  if (tucked) syncTuckedArt()   // 换了角色 / 衣服：贴边立绘的对齐方式跟着现在的角色
   if (p === pose) return
   pose = p; poseSince = Date.now()
   if (p === 'sleeping') noteSlept()
@@ -1139,7 +1140,7 @@ function setTucked(side, peek = false) {
   const cl = document.documentElement.classList
   cl.toggle('tucked', !!side)
   cl.toggle('tucked-left', side === 'left'); cl.toggle('tucked-right', side === 'right')
-  cl.toggle('tucked-art', !!side && !!char()?.poses?.[`edge_${side}`])
+  syncTuckedArt()
   clearTimeout(thinkTimer); clearTimeout(pending); clearTimeout(revertTimer)
   if (side) { say(''); setPose(`edge_${side}${tuckedPeek ? '_peek' : ''}`, true) }
   else if (was) { pose = null; show(restPose(), true) }
@@ -1148,6 +1149,13 @@ function setTucked(side, peek = false) {
 }
 // 透明窗口里藏起额度、名牌时，WebKit 偶尔少擦一行像素（页面有缩放时重绘范围取整），留下一条横线：
 // 过渡结束后让整页重新画一遍（切到独立图层再切回来）
+// 有贴边立绘时立绘贴着窗口边对齐（tucked-art），没有时用平常的立绘、居中被屏幕边挡住一半。
+// 要按「现在显示的角色」算：只在 setTucked 时算一次的话，换衣服（refreshLook 先把 charId 清空 0.33 秒）时
+// 正好缩回去，会按空角色算成没有贴边立绘，之后换上的那套立绘一直居中、离屏幕边留一大截，直到下次探出来才对。
+// 所以 setPose 换图时也重算一次（换角色、换衣服、彩蛋收场都会换图）
+function syncTuckedArt() {
+  document.documentElement.classList.toggle('tucked-art', !!tucked && !!char()?.poses?.[`edge_${tucked}`])
+}
 function repaintNow() {
   const b = document.body
   b.style.transform = 'translateZ(0)'
