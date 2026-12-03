@@ -12,7 +12,7 @@ compact_str = { version = "0.10.0", features = ["schemars", "serde"] }
 env_logger = { version = "0.11.12", default-features = false, features = ["auto-color", "humantime"] }
 futures-util = { version = "0.3.34", features = ["unstable"] }
 hashbrown = { version = "0.17.2", features = ["nightly", "serde"] }
-http = "1.5.0"
+http = "1.6.0"
 http-body-util = "0.1.5"
 hyper = { version = "1.13.0", features = ["nightly"] }
 hyper-util = "0.1.21"

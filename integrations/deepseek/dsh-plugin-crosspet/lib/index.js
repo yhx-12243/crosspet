@@ -58,17 +58,19 @@ function failed(result) {
 
 function relay(action, data) {
   const { promise, resolve, reject } = Promise.withResolvers();
-  request({
-    socketPath: join(homedir, ".crosspet/relay.sock"),
+  const body = JSON.stringify(data);
+  const req = request({
+    socketPath: join(homedir(), ".crosspet/relay.sock"),
     path: `/crosspet/${action}`,
     method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(data)
+    headers: { "Content-Type": "application/json", "Content-Length": Buffer.byteLength(body) }
   }, res => {
     const chunks = [];
     res.on("data", chunk => chunks.push(chunk));
     res.on("end", () => (res.statusCode === 200 ? resolve : reject)(JSON.parse(Buffer.concat(chunks))));
   });
+  req.on("error", reject);
+  req.end(body);
   return promise;
 }
 
@@ -190,7 +192,7 @@ export function apply(ctx, config = {}) {
     relay("session/update", {
       who,
       sid: session.id,
-      state: { pose, event: ev, ts: now },
+      state: { pose, event: ev, tool: "", ts: now },
       client: CLIENT,
     }).catch(() => {});
   }

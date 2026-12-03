@@ -369,7 +369,7 @@ def dsh_profile() -> Path:
         homes = [Path(p)]  # 设了就只认它
     else:
         homes = [HOME / ".dsh"]
-		if os.name == "nt" and (p := os.getenv("APPDATA")):
+        if os.name == "nt" and (p := os.getenv("APPDATA")):
             homes.append(Path(p) / "dsh-desktop/harness")
     profiles = []
     for home in homes:
@@ -1366,7 +1366,7 @@ def file_state(p: Path, marker_ok=None) -> str:
 
 
 def env_line(*names) -> str:
-	vals = [f"{n}={short(p)}" for n in names if (p := os.getenv(n))]
+    vals = [f"{n}={short(p)}" for n in names if (p := os.getenv(n))]
     return "，".join(vals) if vals else "无"
 
 
