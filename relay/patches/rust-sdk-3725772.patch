@@ -1,5 +1,5 @@
 diff --git a/crates/rmcp/Cargo.toml b/crates/rmcp/Cargo.toml
-index ddd55b7..a79680a 100644
+index c754ca8..375373c 100644
 --- a/crates/rmcp/Cargo.toml
 +++ b/crates/rmcp/Cargo.toml
 @@ -21,7 +21,6 @@ features = [
@@ -38,12 +38,15 @@ index ddd55b7..a79680a 100644
  local = ["rmcp-macros?/local"]
  client = ["dep:tokio-stream"]
  server = ["transport-async-rw", "schemars", "dep:pastey", "uuid"]
-@@ -205,17 +201,14 @@ transport-streamable-http-server = [
- ]
- transport-streamable-http-server-session = [
+@@ -207,7 +203,6 @@ transport-streamable-http-server-session = [
    "transport-async-rw",
+   "transport-worker",
+   "uuid",
 -  "dep:async-trait",
    "dep:tokio-stream",
+   "dep:bytes",
+   "dep:http",
+@@ -217,12 +212,10 @@ transport-streamable-http-server-session = [
  ]
  # transport-ws = ["transport-io", "dep:tokio-tungstenite"]
  tower = ["dep:tower-service"]

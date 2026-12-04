@@ -94,7 +94,7 @@
         for (const r of barRows(q.bars, nameOf(id), fold)) out.push({ id, name: r.name, cells: r.cells.map(seg => compact(seg, !!q.low)) })
         continue
       }
-      const cells = String(q.text).split(/\s*｜\s*/).filter(Boolean).map(seg => compact(seg, !!q.low))
+      const cells = String(q.textAlt ?? q.text).split(/\s*｜\s*/).filter(Boolean).map(seg => compact(seg, !!q.low))
       if (cells.length) out.push({ id, name: nameOf(id), cells })
     }
     // Antigravity 拆成两行后总共超过收紧字号也放不下的行数（底栏高度预算，见 render）：把它的两行并回一行再排一次

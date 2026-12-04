@@ -2,8 +2,8 @@ cargo-features = ["unstable-editions"]
 
 [package]
 name = "crosspet-relay"
-version = "1.4.1+12"
-edition = "2024"
+version = "1.4.1+13"
+edition = "future"
 
 [dependencies]
 axum = { version = "0.8.9" }

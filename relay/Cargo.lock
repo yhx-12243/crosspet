@@ -76,7 +76,7 @@ checksum = "1505bd5d3d116872e7271a6d4e16d81d0c8570876c8de68093a09ac269d8aac0"
 [[package]]
 name = "axum"
 version = "0.8.9"
-source = "git+https://github.com/tokio-rs/axum#216d1aebdd00e94fcd0ca0af8561dcdc42a899de"
+source = "git+https://github.com/tokio-rs/axum#42236ec2c233195154e22a454ba76af4cf7e35ac"
 dependencies = [
  "axum-core",
  "bytes",
@@ -109,7 +109,7 @@ dependencies = [
 [[package]]
 name = "axum-core"
 version = "0.5.6"
-source = "git+https://github.com/tokio-rs/axum#216d1aebdd00e94fcd0ca0af8561dcdc42a899de"
+source = "git+https://github.com/tokio-rs/axum#42236ec2c233195154e22a454ba76af4cf7e35ac"
 dependencies = [
  "bytes",
  "futures-core",
@@ -223,7 +223,7 @@ dependencies = [
 
 [[package]]
 name = "crosspet-relay"
-version = "1.4.1+12"
+version = "1.4.1+13"
 dependencies = [
  "axum",
  "bytes",
@@ -844,7 +844,7 @@ checksum = "d902046e6a28a1e4c3cab97258a0ce11e994903f01c2d97a9447a0b3df85f4f6"
 [[package]]
 name = "rmcp"
 version = "3.12.1"
-source = "git+https://github.com/modelcontextprotocol/rust-sdk#043f22d3df9ba9c17efc745e05541c6e693e3611"
+source = "git+https://github.com/modelcontextprotocol/rust-sdk#372577232ebb7402d6de132cb3c8e26a7f5cf483"
 dependencies = [
  "base64",
  "bytes",
@@ -879,7 +879,7 @@ dependencies = [
 [[package]]
 name = "rmcp-macros"
 version = "3.12.1"
-source = "git+https://github.com/modelcontextprotocol/rust-sdk#043f22d3df9ba9c17efc745e05541c6e693e3611"
+source = "git+https://github.com/modelcontextprotocol/rust-sdk#372577232ebb7402d6de132cb3c8e26a7f5cf483"
 dependencies = [
  "darling",
  "proc-macro2",
@@ -1212,7 +1212,7 @@ checksum = "121c2a6cda46980bb0fcd1647ffaf6cd3fc79a013de288782836f6df9c48780e"
 [[package]]
 name = "tower-serve"
 version = "0.1.0"
-source = "git+https://github.com/tokio-rs/axum#216d1aebdd00e94fcd0ca0af8561dcdc42a899de"
+source = "git+https://github.com/tokio-rs/axum#42236ec2c233195154e22a454ba76af4cf7e35ac"
 dependencies = [
  "axum-core",
  "futures-core",
@@ -1223,6 +1223,7 @@ dependencies = [
  "hyper-util",
  "pin-project-lite",
  "tokio",
+ "tokio-util",
  "tower",
  "tower-service",
  "tracing",

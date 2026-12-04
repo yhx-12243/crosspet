@@ -44,7 +44,7 @@
       const m = SEG.exec(seg)
       if (!m) return { kind: 'text', text: seg, low: !!q.low }
       const [, label, p, when, tail] = m
-      const t = tail.trim().replace(/^·\s*/, '')
+      const t = tail.trim().replace(/^\s*·\s*/, '')
       if (t) note = t   // GPT 问不到时的「· 15:20 的数据」
       const pct = Math.min(100, +p)
       return { kind: 'bar', label, pct, level: level(pct), when: when || null }

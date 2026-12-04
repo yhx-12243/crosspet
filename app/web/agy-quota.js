@@ -15,8 +15,8 @@
   function view(q, mode, nowSec) {
     const v = pick(q, mode, nowSec)
     if (!v || q.source !== 'stale' || !(q.at > 0)) return v
-    const d = new Date(q.at * 1000), note = `${pad(d.getHours())}:${pad(d.getMinutes())} 的数据`
-    return { ...v, text: `${v.text} · ${note}`, note }
+    const d = new Date(q.at * 1000), time = `${pad(d.getHours())}:${pad(d.getMinutes())}`, note = `${time} 的数据`
+    return { ...v, text: `${v.text} · ${note}`, textAlt: `${v.text} (${time})`, note }
   }
 
   function pick(q, mode, nowSec) {

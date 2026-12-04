@@ -246,7 +246,7 @@ index abbe181a..90ca82e1 100644
  
                      Ok(($($ty,)* $last,))
 diff --git a/axum-core/src/response/into_response.rs b/axum-core/src/response/into_response.rs
-index 4fb4cf50..6168d564 100644
+index f86db015..ab0711d0 100644
 --- a/axum-core/src/response/into_response.rs
 +++ b/axum-core/src/response/into_response.rs
 @@ -373,7 +373,7 @@ where
@@ -1140,7 +1140,7 @@ index f1422509..09af59c3 100644
          assert_eq!(
              memchr::memchr2(b'\r', b'\n', value),
 diff --git a/axum/src/routing/mod.rs b/axum/src/routing/mod.rs
-index 4ea719f4..4bc9aabb 100644
+index 10525d6f..2c59841a 100644
 --- a/axum/src/routing/mod.rs
 +++ b/axum/src/routing/mod.rs
 @@ -18,6 +18,7 @@ use axum_core::{
@@ -1160,7 +1160,7 @@ index 4ea719f4..4bc9aabb 100644
  };
  
  pub use self::method_routing::{
-@@ -103,6 +104,8 @@ impl<S> Clone for Router<S> {
+@@ -88,6 +89,8 @@ impl<S> Clone for Router<S> {
      }
  }
  
@@ -1169,7 +1169,7 @@ index 4ea719f4..4bc9aabb 100644
  struct RouterInner<S> {
      path_router: PathRouter<S>,
      default_fallback: bool,
-@@ -548,7 +551,7 @@ where
+@@ -523,7 +526,7 @@ where
          router
      }
  
@@ -1209,7 +1209,7 @@ index dc3fec46..b09ef82f 100644
      }
  }
 diff --git a/axum/src/routing/path_router.rs b/axum/src/routing/path_router.rs
-index e06c4fcd..af191fe4 100644
+index 3709527b..b9240a0f 100644
 --- a/axum/src/routing/path_router.rs
 +++ b/axum/src/routing/path_router.rs
 @@ -340,9 +340,9 @@ where
@@ -1256,19 +1256,24 @@ index e06c4fcd..af191fe4 100644
  
  impl fmt::Debug for Node {
 diff --git a/axum/src/routing/route.rs b/axum/src/routing/route.rs
-index 63367921..435c51e7 100644
+index d291500f..fc6ce221 100644
 --- a/axum/src/routing/route.rs
 +++ b/axum/src/routing/route.rs
-@@ -41,8 +41,7 @@ impl<E> Route<E> {
+@@ -44,12 +44,8 @@ impl<E> Route<E> {
      }
  
-     /// Variant of [`Route::call`] that takes ownership of the route to avoid cloning.
--    pub(crate) fn call_owned(self, req: Request<Body>) -> RouteFuture<E> {
--        let req = req.map(Body::new);
-+    pub(crate) fn call_owned(self, req: Request) -> RouteFuture<E> {
-         self.oneshot_inner_owned(req).not_top_level()
+     /// Variant of [`Route::call`] that doesn't need `&mut self`.
+-    pub(crate) fn call_ref<B>(&self, req: Request<B>) -> RouteFuture<E>
+-    where
+-        B: HttpBody<Data = bytes::Bytes> + Send + 'static,
+-        B::Error: Into<axum_core::BoxError>,
+-    {
+-        self.oneshot_inner(req.map(Body::new)).not_top_level()
++    pub(crate) fn call_ref(&self, req: Request) -> RouteFuture<E> {
++        self.oneshot_inner(req).not_top_level()
      }
  
+     pub(crate) fn oneshot_inner(&self, req: Request) -> RouteFuture<E> {
 diff --git a/axum/src/routing/url_params.rs b/axum/src/routing/url_params.rs
 index 9d5b92cf..32445674 100644
 --- a/axum/src/routing/url_params.rs
