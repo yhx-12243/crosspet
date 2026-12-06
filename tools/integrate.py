@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """把 CrossPet 接入各个 AI（或撤销）。install.sh / uninstall.sh 调用它，也可以单独用：
 
-    python3 tools/integrate.py install   claude-hooks | claude-mod | codex | deepseek | gemini | antigravity | workbuddy | zcode | hermes | qwen | kimi | cursor | grok | opencode | trae | ccgui
-    python3 tools/integrate.py uninstall claude-hooks | claude-mod | codex | deepseek | gemini | antigravity | workbuddy | zcode | hermes | qwen | kimi | cursor | grok | opencode | trae | ccgui
+    python3 tools/integrate.py install   claude-hooks | claude-mod | codex | deepseek | gemini | antigravity | workbuddy | zcode | hermes | qwen | qoder | kimi | cursor | grok | opencode | trae | ccgui
+    python3 tools/integrate.py uninstall claude-hooks | claude-mod | codex | deepseek | gemini | antigravity | workbuddy | zcode | hermes | qwen | qoder | kimi | cursor | grok | opencode | trae | ccgui
     python3 tools/integrate.py status
 
 原则：
@@ -23,7 +23,15 @@ from pathlib import Path
 
 HOME = Path.home()
 REPO = Path(__file__).resolve().parent.parent
-SUPPORT = Path(os.getenv("CROSSPET_DATA_DIR", Path(os.getenv("LOCALAPPDATA", HOME / "AppData/Local")) / "CrossPet" if os.name == "nt" else HOME / "Library/Application Support/CrossPet"))
+if p := os.getenv("CROSSPET_DATA_DIR"):
+    SUPPORT = Path(p)
+elif os.name == "nt":
+    SUPPORT = Path(os.getenv("LOCALAPPDATA", HOME / "AppData/Local")) / "CrossPet"
+elif sys.platform.startswith("linux"):
+    _xdg_data = os.getenv("XDG_DATA_HOME")
+    SUPPORT = (Path(_xdg_data) if _xdg_data else (HOME / ".local/share")) / "crosspet"
+else:
+    SUPPORT = HOME / "Library/Application Support/CrossPet"
 MARK = "crosspet-hook.py"
 
 
@@ -95,15 +103,32 @@ def win_arg(path: Path) -> str:
 
 
 def load_template(template: Path, via_cmd: bool = False) -> dict:
-    """读接入模板；在 Windows 上把 macOS 的 python3 + $HOME 路径换成随包 Python 和本机钩子脚本的绝对路径。
+    """读接入模板；在 Windows 上把 macOS 的 python3 + $HOME 路径换成随包 Python 和本机钩子脚本的绝对路径，
+    在 Linux 上改写成当前 Python 和 XDG 数据目录下的 crosspet-hook.py。
     via_cmd：这个 AI 用 cmd /c 跑钩子（Antigravity），命令以引号开头时要再包一层引号，抵消 cmd 剥引号。"""
     data = load_json(template)
-    if os.name != "nt":
+    if os.name != "nt" and not sys.platform.startswith("linux"):
         return data
     SUPPORT.mkdir(parents=True, exist_ok=True)
-    shutil.copy2(REPO / "integrations/crosspet-hook.py", SUPPORT / "crosspet-hook.py")
-    prefix = f"{win_arg(Path(sys.executable))} {win_arg(SUPPORT / MARK)}"
+    shutil.copy2(REPO / "integrations/crosspet-hook.py", SUPPORT / MARK)
     original = 'python3 "$HOME/Library/Application Support/CrossPet/crosspet-hook.py"'
+
+    if os.name != "nt":
+        prefix = f"{shlex.quote(sys.executable)} {shlex.quote(str(SUPPORT / MARK))}"
+
+        def adapt_linux(obj):
+            if isinstance(obj, dict):
+                return {
+                    key: (prefix + value[len(original):] if key == "command" and isinstance(value, str) and value.startswith(original) else adapt_linux(value))
+                    for key, value in obj.items()
+                }
+            if isinstance(obj, list):
+                return [adapt_linux(item) for item in obj]
+            return obj
+
+        return adapt_linux(data)
+
+    prefix = f"{win_arg(Path(sys.executable))} {win_arg(SUPPORT / MARK)}"
 
     def command(value: str) -> str:
         cmd = prefix + value[len(original):]
@@ -719,6 +744,33 @@ def qwen(install: bool) -> None:
         remove_hooks(QWEN_SETTINGS)
 
 
+# ---- Qoder CN ----
+# 个人设置在 ~/.qoder-cn/settings.json，钩子写在里面的 hooks 字段：格式和 Claude Code 一样
+#（type: "command"，matcher 空或 "*" 匹配全部，也支持正则）。
+# 用户配置目录可用 QODERCN_CONFIG_DIR 挪走；~/.qoder 一般是 Qoder IDE 的目录（没有 CLI 的 settings.json），
+# 一并兼容：接入时只写存在的目录，撤销时两个都清。
+QODER_HOMES = (HOME / ".qoder-cn", HOME / ".qoder")
+
+
+def qoder_dirs() -> list:
+    env = os.getenv("QODERCN_CONFIG_DIR")
+    return [Path(env)] if env else list(QODER_HOMES)
+
+
+def qoder(install: bool) -> None:
+    dirs = qoder_dirs()
+    if install:
+        dirs = [d for d in dirs if found(d, "Qoder CLI CN", ("settings.json",), quiet=True)]
+        if not dirs:
+            print("  没找到 Qoder CLI CN 的配置（~/.qoder-cn 或 ~/.qoder），请先安装并打开一次 Qoder CLI 再接入")
+            return
+        for d in dirs:
+            merge_hooks(d / "settings.json", REPO / "integrations/qoder/hooks.json")
+        print("  → 新开的 Qoder CLI 会话生效（钩子在会话开始时读配置）")
+    else:
+        for d in dirs:
+            remove_hooks(d / "settings.json")
+
 # ---- TRAE（字节）----
 # 全局钩子在 <配置目录>/hooks.json：国内版 ~/.trae-cn，国际版 ~/.trae（国际版没实测）。格式和 Claude Code 一样，外面多一个 "version": 1。
 # 钩子默认不跑：要在 TRAE 设置 → Hooks 里打开「已配置的 Hooks」。命令默认在沙箱里跑，能写 /tmp。
@@ -743,6 +795,9 @@ def trae(install: bool) -> None:
             if "version" not in data:
                 save_json(d / "hooks.json", {"version": 1, **data})
         print("  → 还要在 TRAE 设置 → Hooks 里打开「已配置的 Hooks」，然后新开对话生效；默认由豆包来演")
+        if os.name == "nt":   # 沙箱只许写临时目录，钩子一碰 %LOCALAPPDATA%\CrossPet\state 就被拦（#61）
+            print("  → Windows 上还要把 TRAE「设置 → Hooks → Hooks 命令运行方式」改成不用沙箱，\n"
+                  "    或在「设置 → 对话流 → 自定义沙箱配置」里允许读写 %LOCALAPPDATA%\\CrossPet\\state")
     else:
         for d in TRAE_HOMES:
             f = d / "hooks.json"
@@ -772,10 +827,12 @@ KIMI_EVENTS = ("SessionStart", "UserPromptSubmit", "PreToolUse", "PostToolUse", 
 
 
 def kimi_command() -> str:
-    if os.name != "nt":
+    if os.name != "nt" and not sys.platform.startswith("linux"):
         return 'python3 "$HOME/Library/Application Support/CrossPet/crosspet-hook.py" kimi'
     SUPPORT.mkdir(parents=True, exist_ok=True)
     shutil.copy2(REPO / "integrations/crosspet-hook.py", SUPPORT / MARK)
+    if os.name != "nt":
+        return f"{shlex.quote(sys.executable)} {shlex.quote(str(SUPPORT / MARK))} kimi"
     return f"{win_arg(Path(sys.executable))} {win_arg(SUPPORT / MARK)} kimi"
 
 
@@ -1031,10 +1088,13 @@ def load_cursor_template() -> dict:
     data = load_json(REPO / "integrations/cursor/hooks.json")
     SUPPORT.mkdir(parents=True, exist_ok=True)
     shutil.copy2(REPO / "integrations/cursor/crosspet-cursor-bridge.py", SUPPORT / "crosspet-cursor-bridge.py")
-    if os.name != "nt":
+    if os.name != "nt" and not sys.platform.startswith("linux"):
         return data
-    prefix = f"{win_arg(Path(sys.executable))} {win_arg(SUPPORT / 'crosspet-cursor-bridge.py')}"
     original = 'python3 "$HOME/Library/Application Support/CrossPet/crosspet-cursor-bridge.py"'
+    if os.name != "nt":
+        prefix = f"{shlex.quote(sys.executable)} {shlex.quote(str(SUPPORT / 'crosspet-cursor-bridge.py'))}"
+    else:
+        prefix = f"{win_arg(Path(sys.executable))} {win_arg(SUPPORT / 'crosspet-cursor-bridge.py')}"
 
     def command(value: str) -> str:
         if isinstance(value, str) and value.startswith(original):
@@ -1256,7 +1316,23 @@ def ccgui(install: bool) -> None:
         ccgui_atomic(registry, json.dumps(data, ensure_ascii=False, indent=2) + "\n")
 
 
-TARGETS = {"claude-hooks": claude_hooks, "claude-mod": claude_mod, "codex": codex, "deepseek": deepseek, "gemini": gemini, "antigravity": antigravity, "workbuddy": workbuddy, "zcode": zcode, "hermes": hermes, "qwen": qwen, "kimi": kimi, "cursor": cursor, "grok": grok, "opencode": opencode, "trae": trae, "ccgui": ccgui}
+TARGETS = {"claude-hooks": claude_hooks,
+           "claude-mod": claude_mod,
+           "codex": codex,
+           "deepseek": deepseek,
+           "gemini": gemini,
+           "antigravity": antigravity,
+           "workbuddy": workbuddy,
+           "zcode": zcode,
+           "hermes": hermes,
+           "qwen": qwen,
+           "qoder": qoder,
+           "kimi": kimi,
+           "cursor": cursor,
+           "grok": grok,
+           "opencode": opencode,
+           "trae": trae,
+           "ccgui": ccgui}
 
 
 def has_hooks(p: Path) -> bool:
@@ -1281,6 +1357,7 @@ def installed() -> list:
     if has_zcode() and found(ZCODE_HOME, "", ("cli",), quiet=True): result.append("zcode")
     if has_hermes(): result.append("hermes")
     if has_hooks(QWEN_SETTINGS) and found(QWEN_SETTINGS.parent, "", ("settings.json",), quiet=True): result.append("qwen")
+    if any(has_hooks(d / "settings.json") for d in qoder_dirs()) and any(found(d, "", ("settings.json",), quiet=True) for d in qoder_dirs()): result.append("qoder")
     if has_cursor() and found(CURSOR_HOOKS.parent, "", ("hooks.json",), quiet=True): result.append("cursor")
     if has_grok(): result.append("grok")
     if has_kimi() and found(KIMI_HOME, "", ("config.toml",), quiet=True): result.append("kimi")
@@ -1319,8 +1396,23 @@ def plugin_status(ids=None, bundled: Path = None, plugin_dir: Path = None, state
         running = None
     return [{"id": "deepseek", "label": "DeepSeek Harness", "bundled": _plugin_version(bundled),
              "installed": _plugin_version(plugin_dir / "lib/index.js"), "running": running}]
-SEEN_KEY = {"claude-hooks": "claude", "claude-mod": "claude-mod", "codex": "gpt", "deepseek": "deepseek", "gemini": "gemini",
-            "antigravity": "antigravity", "workbuddy": "workbuddy", "zcode": "zcode", "hermes": "hermes", "qwen": "qwen", "kimi": "kimi", "cursor": "cursor", "grok": "grok", "opencode": "opencode", "trae": "trae", "ccgui": "ccgui"}
+SEEN_KEY = {"claude-hooks": "claude", 
+            "claude-mod": "claude-mod", 
+            "codex": "gpt", 
+            "deepseek": "deepseek", 
+            "gemini": "gemini",
+            "antigravity": "antigravity", 
+            "workbuddy": "workbuddy", 
+            "zcode": "zcode", 
+            "hermes": "hermes", 
+            "qwen": "qwen", 
+            "qoder": "qoder",
+            "kimi": "kimi", 
+            "cursor": "cursor", 
+            "grok": "grok", 
+            "opencode": "opencode", 
+            "trae": "trae", 
+            "ccgui": "ccgui"}
 
 
 def short(p) -> str:
@@ -1430,6 +1522,11 @@ def codex_programs() -> list:
             cands += [l.strip() for l in out.splitlines() if l.strip()]
         except Exception:
             pass
+    elif sys.platform.startswith("linux"):
+        p = shutil.which("codex")
+        if p:
+            cands.append(p)
+        cands += [str(HOME / ".local/bin/codex"), str(HOME / ".npm-global/bin/codex"), "/usr/local/bin/codex", "/usr/bin/codex"]
     else:
         cands.append("/Applications/ChatGPT.app/Contents/Resources/codex-cli/bin/codex")
         p = shutil.which("codex")
@@ -1514,6 +1611,9 @@ def diagnose() -> str:
     # 其他
     L.append(f"[Gemini CLI] {file_state(GEMINI_SETTINGS, lambda: has_hooks(GEMINI_SETTINGS))}；最近消息 {seen('gemini')}")
     L.append(f"[Qwen Code] {file_state(QWEN_SETTINGS, lambda: has_hooks(QWEN_SETTINGS))}；最近消息 {seen('qwen')}")
+    for d in qoder_dirs():
+        L.append(f"[Qoder CN] {file_state(d / 'settings.json', lambda d=d: has_hooks(d / 'settings.json'))}；最近消息 {seen('qoder')}")
+    L.append(f"  Qoder 环境变量 {env_line('QODERCN_CONFIG_DIR')}")
     L.append(f"[Kimi Code] {file_state(KIMI_CONFIG, has_kimi)}；环境变量 {env_line('KIMI_CODE_HOME')}；最近消息 {seen('kimi')}")
     L.append(f"[Cursor] {file_state(CURSOR_HOOKS, has_cursor)}；最近消息 {seen('cursor')}")
     L.append(f"[CC GUI] {file_state(CCGUI_HOME / 'plugins.json', has_ccgui)}；最近消息 {seen('ccgui')}")
@@ -1572,6 +1672,7 @@ def status() -> None:
     print("ZCode               :", "已接入" if has_zcode() else "未接入")
     print("Hermes Agent        :", "已接入" if has_hermes() else "未接入")
     print("Qwen Code           :", "已接入" if has_hooks(QWEN_SETTINGS) else "未接入")
+    print("Qoder CLI CN        :", "已接入" if any(has_hooks(d / "settings.json") for d in qoder_dirs()) else "未接入")
     print("Kimi Code           :", "已接入" if has_kimi() else "未接入")
     print("Cursor              :", "已接入" if has_cursor() else "未接入")
     print("CC GUI              :", "已接入" if has_ccgui() else "未接入")

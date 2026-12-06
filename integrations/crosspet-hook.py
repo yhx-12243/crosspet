@@ -6,6 +6,7 @@
     python3 crosspet-hook.py <角色id> <事件名>  # 事件 JSON 里不带事件名的（Antigravity）
     python3 crosspet-hook.py workbuddy          # 一个程序里能用好几家模型（WorkBuddy、ZCode、Hermes Agent）：按模型选角色
     python3 crosspet-hook.py trae               # TRAE（字节）：事件里没有模型名，默认由豆包来演
+    python3 crosspet-hook.py qoder              # Qoder（阿里）：无法确认事件有无模型名，默认由Qwen来演
     python3 crosspet-hook.py --ensure           # 只确保桌宠在跑（没开着就打开；用户手动退出过或关了这个功能就不管）
 钩子事件 JSON 从 stdin 传入。认得 Claude Code、Codex、DeepSeek Harness、Gemini CLI、Antigravity 的事件。
 
@@ -28,9 +29,15 @@ from pathlib import Path
 BIG_JOB_TOOLS = 8  # 一轮里用了这么多次工具，结束时「得意」一下
 
 character = sys.argv[1] if len(sys.argv) > 1 else "claude"
-default_data = os.getenv("CROSSPET_DATA_DIR")
-# 桌宠的数据目录（角色、退出记号）：设了 CROSSPET_DATA_DIR 就用它（测试也靠它），没设时 Windows 在 %LOCALAPPDATA%\CrossPet，macOS 在 Application Support
-app_data = Path.home() / "Library/Application Support/CrossPet" if default_data is None else Path(default_data)
+default_data = Path(os.getenv("CROSSPET_DATA_DIR", os.getenv("LOCALAPPDATA", Path.home() / "AppData/Local"))) / "CrossPet"
+# 桌宠的数据目录（角色、退出记号）：设了 CROSSPET_DATA_DIR 就用它（测试也靠它），没设时 Windows 在 %LOCALAPPDATA%\CrossPet，Linux 在 XDG_DATA_HOME/crosspet，macOS 在 Application Support
+if os.name == "nt" or os.getenv("CROSSPET_DATA_DIR"):
+    app_data = default_data
+elif sys.platform.startswith("linux"):
+    _xdg_data = os.getenv("XDG_DATA_HOME")
+    app_data = (Path(_xdg_data) if _xdg_data else (Path.home() / ".local/share")) / "crosspet"
+else:
+    app_data = Path.home() / "Library/Application Support/CrossPet"
 
 # ---- 事件记录（反馈「AI 干活时她没反应」用）：数据目录 events/<接入名>.jsonl，每条事件一行，记处理结果 ----
 # 只记事件名、工具名、会话 id 的哈希前 6 位、有没有轮次号、结果（shown 演了 / dropped 被哪条规则丢了 / error 出错）。
@@ -107,8 +114,13 @@ def app_started_at():
                 secs = secs * 60 + int(piece)
             procs[int(parts[0])] = (int(parts[1]), secs + int(days or 0) * 86400, parts[3])
     pid = os.getpid()
+    linux_roots = {"systemd", "init", "hyprland", "sway", "niri", "i3", "gnome-shell", "kwin_wayland", "plasmashell", "xfce4-session", "dbus-daemon"}
     while pid in procs and procs[pid][0] > 1 and procs[pid][0] in procs:
-        pid = procs[pid][0]
+        parent = procs[pid][0]
+        p_comm = procs[parent][2].rsplit("/", 1)[-1].lower()
+        if sys.platform.startswith("linux") and p_comm in linux_roots:
+            break
+        pid = parent
     if pid not in procs:
         return 0, ""
     name = procs[pid][2]
@@ -338,14 +350,14 @@ relay("write", {
 })
 
 
-# 多模型宿主（WorkBuddy、ZCode、Hermes Agent、Qwen Code、Kimi Code、OpenCode）：事件里带当前模型名就按它选角色；认不出的模型（混元、Kimi、GLM……）
+# 多模型宿主（WorkBuddy、ZCode、Hermes Agent、Qwen Code、Qoder、Kimi Code、OpenCode）：事件里带当前模型名就按它选角色；认不出的模型（混元、Kimi、GLM……）
 # 写给「当前角色」（current），桌宠用正在显示的角色演，不换人。当前角色另外记在 <宿主>-host.json，
 # 桌宠切到这个程序的窗口时按它换角色
-MULTI_MODEL_HOSTS = ("workbuddy", "zcode", "hermes", "qwen", "kimi", "opencode", "trae", "ccgui")
-# ZCode 默认用智谱的 GLM；Qwen Code、Kimi Code 默认用自家的模型。它们只在会话开始时告诉模型名，
+MULTI_MODEL_HOSTS = ("workbuddy", "zcode", "hermes", "qwen", "qoder", "kimi", "opencode", "trae", "ccgui")
+# ZCode 默认用智谱的 GLM；Qwen Code、Qoder默认用千问的Qwen；Kimi Code 默认用Kimi的Kimi。它们只在会话开始时告诉模型名，
 # 之后的事件按会话 id 查当时记下的模型
 # TRAE 的钩子事件里一直没有模型名（2026-11 TRAE CN 3.4 实测），只能按默认：字节自家的豆包
-HOST_DEFAULT_MODEL = {"zcode": "glm", "qwen": "qwen", "kimi": "kimi", "trae": "doubao"}
+HOST_DEFAULT_MODEL = {"zcode": "glm", "qwen": "qwen", "qoder": "qwen", "kimi": "kimi", "trae": "doubao"}
 characters_dir = app_data / "characters"
 # 自己就有角色、但也能接别家接口的：Claude Code（ANTHROPIC_BASE_URL + 别家模型名）、Codex（换了 model_provider）。
 # 按模型换成对应的角色，认不出的模型还是由自己来演。Codex 每条事件都带模型名；Claude Code 只在会话开始时给，
@@ -436,6 +448,12 @@ if character in MULTI_MODEL_HOSTS:
     # 对应的角色还没装（比如还没画立绘的新角色）：当成认不出的模型，由当前角色来演
     if mapped and not installed(mapped):
         mapped = None
+    # Qoder 认不出的模型（促销期把匿名模型 HungerG 放首位等）由千问来演，状态记在千问名下。
+    # 只限 Qoder：ZCode、Qwen Code、Kimi Code 等认不出的模型照旧由当前角色来演（设置页的说明就是这么写的）
+    if not mapped and host == "qoder":
+        default_model = HOST_DEFAULT_MODEL.get(host, None)
+        own = character_for_model(default_model) if default_model else None
+        mapped = own if installed(own) else None
     character = mapped or "current"
     event["model"] = model
     if model:
@@ -540,6 +558,10 @@ elif name in ("PermissionRequest",):
     pose = "asking"  # 等你授权（Codex、Kimi Code）
 elif name in ("PermissionResult",):
     pose = "thinking"  # 你点了同意 / 拒绝（Kimi Code）：回去接着干
+elif name in ("Elicitation",):
+    pose = "asking"  # 等你填信息（Qoder CN）
+elif name in ("ElicitationResult",):
+    pose = "thinking"  # 填完了：回去接着干
 elif name in ("Notification",):
     kind = str(event.get("notification_type", "")).lower()
     message = str(event.get("message", "")).lower()

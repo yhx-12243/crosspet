@@ -16,6 +16,17 @@ import time
 # 认不出的模型（Cursor 自家的 Composer、Auto……）用接入时指定的角色（命令末尾的参数），没指定就由当前角色来演
 FALLBACK = sys.argv[1] if len(sys.argv) > 1 else None
 
+# Same folders as crosspet-hook.py and the shells: the macOS/Linux pet reads /tmp/crosspet.
+if os.name == 'nt':
+    ROOT = Path(os.environ.get('CROSSPET_DATA_DIR', Path(os.environ['LOCALAPPDATA']) / 'CrossPet'))
+    STATE = Path(os.environ.get('CROSSPET_STATE_DIR'), ROOT / 'state')
+elif sys.platform.startswith('linux'):
+    _xdg = os.environ.get('XDG_DATA_HOME')
+    ROOT = Path(os.environ.get('CROSSPET_DATA_DIR'), Path(_xdg) / 'crosspet' if _xdg else Path.home() / '.local/share/crosspet')
+    STATE = Path(os.environ.get('CROSSPET_STATE_DIR'), '/tmp/crosspet')
+else:
+    ROOT = Path(os.environ.get('CROSSPET_DATA_DIR'), Path.home() / 'Library/Application Support/CrossPet')
+    STATE = Path(os.environ.get('CROSSPET_STATE_DIR'), '/tmp/crosspet')
 # 多桌宠按客户端分：会话条目带 client，另写 <角色>@cursor-state.json（同 crosspet-hook.py 的 detect_client）
 CLIENT = 'cursor'
 BIG_JOB_TOOLS = 8  # Same as crosspet-hook.py: a turn with this many tools ends 'proud'.
