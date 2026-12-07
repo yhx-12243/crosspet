@@ -13,6 +13,7 @@ const SITES = [
 	['glm', ['chatglm.cn', 'chat.z.ai', 'z.ai', 'bigmodel.cn']],
 	['grok', ['grok.com', 'x.com/i/grok', 'console.x.ai']],
 	['qwen', ['chat.qwen.ai', 'qwen.ai', 'tongyi.aliyun.com', 'qianwen.com', 'www.qianwen.com', 'bailian.console.aliyun.com']],
+	['minimax', ['minimax.cn', 'minimax.io']],
 ];
 
 function matches(url, pattern) {

@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """把 CrossPet 接入各个 AI（或撤销）。install.sh / uninstall.sh 调用它，也可以单独用：
 
-    python3 tools/integrate.py install   claude-hooks | claude-mod | codex | deepseek | gemini | antigravity | workbuddy | zcode | hermes | qwen | qoder | kimi | cursor | grok | opencode | trae | ccgui
-    python3 tools/integrate.py uninstall claude-hooks | claude-mod | codex | deepseek | gemini | antigravity | workbuddy | zcode | hermes | qwen | qoder | kimi | cursor | grok | opencode | trae | ccgui
+    python3 tools/integrate.py install   claude-hooks | claude-mod | codex | deepseek | gemini | antigravity | workbuddy | zcode | hermes | qwen | qoder | kimi | cursor | grok | opencode | trae | ccgui | minimax
+    python3 tools/integrate.py uninstall claude-hooks | claude-mod | codex | deepseek | gemini | antigravity | workbuddy | zcode | hermes | qwen | qoder | kimi | cursor | grok | opencode | trae | ccgui | minimax
     python3 tools/integrate.py status
 
 原则：
@@ -747,8 +747,8 @@ def qwen(install: bool) -> None:
 # ---- Qoder CN ----
 # 个人设置在 ~/.qoder-cn/settings.json，钩子写在里面的 hooks 字段：格式和 Claude Code 一样
 #（type: "command"，matcher 空或 "*" 匹配全部，也支持正则）。
-# 用户配置目录可用 QODERCN_CONFIG_DIR 挪走；~/.qoder 一般是 Qoder IDE 的目录（没有 CLI 的 settings.json），
-# 一并兼容：接入时只写存在的目录，撤销时两个都清。
+# 用户配置目录可用 QODERCN_CONFIG_DIR 挪走；~/.qoder 是国际版的（桌面版和命令行共用 settings.json，同一套钩子）。
+# 接入时只写装过的那个，撤销时两个都清。里面只有 skills 不算装过：给各家 AI 统一装技能的工具会凭空建这个文件夹
 QODER_HOMES = (HOME / ".qoder-cn", HOME / ".qoder")
 
 
@@ -760,16 +760,74 @@ def qoder_dirs() -> list:
 def qoder(install: bool) -> None:
     dirs = qoder_dirs()
     if install:
-        dirs = [d for d in dirs if found(d, "Qoder CLI CN", ("settings.json",), quiet=True)]
+        dirs = [d for d in dirs if found(d, "Qoder", ("settings.json", "skills"), quiet=True)]
         if not dirs:
-            print("  没找到 Qoder CLI CN 的配置（~/.qoder-cn 或 ~/.qoder），请先安装并打开一次 Qoder CLI 再接入")
+            print("  没找到 Qoder 的配置（~/.qoder 或 ~/.qoder-cn），请先安装并打开一次 Qoder 再接入")
             return
         for d in dirs:
             merge_hooks(d / "settings.json", REPO / "integrations/qoder/hooks.json")
-        print("  → 新开的 Qoder CLI 会话生效（钩子在会话开始时读配置）")
+        print("  → 新开的 Qoder 对话生效，桌面版和命令行都有效；没反应就完全退出 Qoder 再打开")
     else:
         for d in dirs:
             remove_hooks(d / "settings.json")
+
+# ---- MiniMax Code（桌面版）----
+# 用户级钩子在 <数据目录>/hooks.json，数据目录默认 ~/.minimax（MiniMax Code 设置里可以挪走，挪走的暂不支持）。
+# 格式和 Claude Code 一样，但顶层要有 "enabled": true 才跑（是总开关，MiniMax Code 设置 → Hooks 里也能开关）；不用另外信任。
+# 命令在 macOS 上用 sh 跑，Windows 上用 cmd 跑（和 Antigravity 一样要多包一层引号）。工具名是它自己的（bash、read、write……），
+# 事件里带当前模型名：按模型选角色，默认由 MiniMax 来演（crosspet-hook.py minimax）
+MINIMAX_HOME = HOME / ".minimax"
+MINIMAX_HOOKS = MINIMAX_HOME / "hooks.json"
+
+
+def minimax(install: bool) -> None:
+    if install:
+        if not found(MINIMAX_HOME, "MiniMax Code", ("hooks.json",)):
+            return
+        data = load_json(MINIMAX_HOOKS)
+        hooks = data.setdefault("hooks", {})
+        for event in list(hooks):
+            kept = without_ours(hooks[event])
+            if kept:
+                hooks[event] = kept
+            else:
+                del hooks[event]
+        template = load_template(REPO / "integrations/minimax/hooks.json", via_cmd=True)
+        for event, groups in template["hooks"].items():
+            hooks[event] = hooks.get(event, []) + groups
+        # 总开关：文件里还没有就打开；你在 MiniMax Code 里明确关掉过（false）就不动，提醒一句
+        off = data.get("enabled") is False
+        if "enabled" not in data:
+            data["enabled"] = True
+        backup(MINIMAX_HOOKS)
+        save_json(MINIMAX_HOOKS, data)
+        print(f"  已写入 {MINIMAX_HOOKS}")
+        if off:
+            print("  → 你在 MiniMax Code 里关掉了钩子总开关：要在它的设置 → Hooks 里打开才会生效")
+        print("  → 新开的 MiniMax Code 对话生效；默认由 MiniMax 来演")
+    elif MINIMAX_HOOKS.exists():
+        # 不用 remove_hooks：它在没有钩子时会删掉 "hooks" 字段，MiniMax Code 要求这个字段一直在，不然整份配置报错
+        data = load_json(MINIMAX_HOOKS)
+        hooks = data.get("hooks", {})
+        changed = False
+        for event in list(hooks):
+            kept = without_ours(hooks[event])
+            if kept != hooks[event]:
+                changed = True
+                if kept:
+                    hooks[event] = kept
+                else:
+                    del hooks[event]
+        if changed:
+            data["hooks"] = hooks
+            backup(MINIMAX_HOOKS)
+            save_json(MINIMAX_HOOKS, data)
+            print(f"  已从 {MINIMAX_HOOKS} 移除 CrossPet 钩子")
+
+
+def has_minimax() -> bool:
+    return has_hooks(MINIMAX_HOOKS)
+
 
 # ---- TRAE（字节）----
 # 全局钩子在 <配置目录>/hooks.json：国内版 ~/.trae-cn，国际版 ~/.trae（国际版没实测）。格式和 Claude Code 一样，外面多一个 "version": 1。
@@ -1332,7 +1390,8 @@ TARGETS = {"claude-hooks": claude_hooks,
            "grok": grok,
            "opencode": opencode,
            "trae": trae,
-           "ccgui": ccgui}
+           "ccgui": ccgui,
+           "minimax": minimax}
 
 
 def has_hooks(p: Path) -> bool:
@@ -1364,6 +1423,7 @@ def installed() -> list:
     if has_opencode(): result.append("opencode")
     if has_trae(): result.append("trae")
     if has_ccgui(): result.append("ccgui")
+    if has_minimax() and found(MINIMAX_HOME, "", ("hooks.json",), quiet=True): result.append("minimax")
     return result
 
 
@@ -1412,7 +1472,8 @@ SEEN_KEY = {"claude-hooks": "claude",
             "grok": "grok", 
             "opencode": "opencode", 
             "trae": "trae", 
-            "ccgui": "ccgui"}
+            "ccgui": "ccgui",
+            "minimax": "minimax"}
 
 
 def short(p) -> str:
@@ -1563,8 +1624,35 @@ def codex_warnings() -> list:
     return warn
 
 
+PROBE_SECONDS = 4   # 诊断里要开别的程序的几项（查版本、问 WSL）一共最多等这么久：反馈窗口最多等 6 秒
+
+
+def start_probes(*fns):
+    """同时开跑几项慢检查，返回 get(第几项) → (跑完了没有, 结果)。没跑完的不等（守护线程，脚本结束就丢下）"""
+    import threading
+    deadline = time.monotonic() + PROBE_SECONDS
+    results, threads = {}, []
+
+    def work(i, fn):
+        try:
+            results[i] = fn()
+        except Exception:
+            results[i] = None
+
+    for i, fn in enumerate(fns):
+        t = threading.Thread(target=work, args=(i, fn), daemon=True)
+        t.start()
+        threads.append(t)
+
+    def get(i):
+        threads[i].join(max(0, deadline - time.monotonic()))
+        return i in results, results.get(i)
+    return get
+
+
 def diagnose() -> str:
     import platform
+    probe = start_probes(claude_cli_version, codex_programs, wsl_codex_homes)
     L = [f"接入工具：Python {platform.python_version()}（{short(sys.executable)}），数据目录 {short(SUPPORT)}，状态目录 {short(STATE_DIR)}"]
     inst = installed()
     L.append(f"已接入：{', '.join(inst) or '无'}；想一直接着：{', '.join(sorted(wanted())) or '无'}")
@@ -1579,16 +1667,18 @@ def diagnose() -> str:
         L.append(f"  settings 里的接口：{host}，模型 {env.get('ANTHROPIC_MODEL', '默认')}")
     except Exception:
         pass
-    v = claude_cli_version()
-    L.append(f"  终端 claude 版本 {'.'.join(map(str, v)) if v else '没找到'}；最近消息：标准钩子 {seen('claude-hooks')}，mod {seen('claude-mod')}")
+    done, v = probe(0)
+    L.append(f"  终端 claude 版本 {'.'.join(map(str, v)) if v else '没找到' if done else '没查完'}；最近消息：标准钩子 {seen('claude-hooks')}，mod {seen('claude-mod')}")
     if (HOME / ".cc-switch").exists():
         L.append("  装了 CC Switch")
     # Codex
     L.append(f"[Codex] hooks.json：{file_state(CODEX_HOOKS, lambda: has_hooks(CODEX_HOOKS))}；目录里其他文件 {'有' if found(CODEX_HOOKS.parent, '', ('hooks.json',), quiet=True) else '没有（Codex 可能没在这里运行过）'}")
     L.append(f"  config.toml {'在' if (CODEX_HOOKS.parent / 'config.toml').exists() else '不在'}；环境变量 {env_line('CODEX_HOME')}；终端配置里设了 CODEX_HOME：{'、'.join(shell_profile_mentions('CODEX_HOME')) or '无'}")
-    progs = codex_programs()
-    L.append("  codex 程序（GPT 额度向它查）：" + ("；".join(short(Path(p.split("（")[0])) + "（" + p.split("（", 1)[1] for p in progs) if progs else "没找到——GPT 额度显示不了"))
-    w = wsl_codex_homes()
+    done, progs = probe(1)
+    L.append("  codex 程序（GPT 额度向它查）：" + ("；".join(short(Path(p.split("（")[0])) + "（" + p.split("（", 1)[1] for p in progs) if progs else "没找到——GPT 额度显示不了" if done else "没查完"))
+    done, w = probe(2)
+    if not done:
+        L.append("  WSL：没查完")
     if w:
         L.append(f"  WSL：{'；'.join(w)}")
     L.append(f"  最近消息：{seen('codex')}")
@@ -1627,6 +1717,7 @@ def diagnose() -> str:
     L.append(f"[ZCode] {file_state(ZCODE_CONFIG, has_zcode)}；最近消息 {seen('zcode')}")
     for d in TRAE_HOMES:
         L.append(f"[TRAE] {file_state(d / 'hooks.json', lambda: has_hooks(d / 'hooks.json'))}；最近消息 {seen('trae')}")
+    L.append(f"[MiniMax Code] {file_state(MINIMAX_HOOKS, has_minimax)}；最近消息 {seen('minimax')}")
     hermes_on = HERMES_CONFIG.exists() and re.search(r"^\s+-\s*crosspet\s*$", HERMES_CONFIG.read_text(encoding="utf-8"), re.M)
     L.append(f"[Hermes] {short(HERMES_HOME)}（{'在' if HERMES_HOME.exists() else '不在'}），插件 {'在' if has_hermes() else '不在'}，"
              f"config.yaml 里启用 {'是' if hermes_on else '否'}；"
@@ -1672,10 +1763,11 @@ def status() -> None:
     print("ZCode               :", "已接入" if has_zcode() else "未接入")
     print("Hermes Agent        :", "已接入" if has_hermes() else "未接入")
     print("Qwen Code           :", "已接入" if has_hooks(QWEN_SETTINGS) else "未接入")
-    print("Qoder CLI CN        :", "已接入" if any(has_hooks(d / "settings.json") for d in qoder_dirs()) else "未接入")
+    print("Qoder               :", "已接入" if any(has_hooks(d / "settings.json") for d in qoder_dirs()) else "未接入")
     print("Kimi Code           :", "已接入" if has_kimi() else "未接入")
     print("Cursor              :", "已接入" if has_cursor() else "未接入")
     print("CC GUI              :", "已接入" if has_ccgui() else "未接入")
+    print("MiniMax Code        :", "已接入" if has_minimax() else "未接入")
     print("Grok Build          :", "已接入" if has_grok() else "未接入")
     print("OpenCode            :", "已接入" if has_opencode() else "未接入")
 

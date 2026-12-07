@@ -2,7 +2,7 @@ cargo-features = ["unstable-editions"]
 
 [package]
 name = "crosspet-relay"
-version = "1.4.1+14"
+version = "1.4.2+1"
 edition = "future"
 
 [dependencies]
@@ -20,7 +20,7 @@ log = { version = "0.4.35", features = ["release_max_level_info"] }
 parking_lot = "0.13.0"
 rmcp = { git = "https://github.com/modelcontextprotocol/rust-sdk", default-features = false, features = ["macros", "server", "transport-streamable-http-server"] }
 serde = { version = "1.0.229", features = ["derive"] }
-serde_json = { version = "1.0.154", features = ["float_roundtrip"] }
+serde_json = { version = "1.0.156", features = ["float_roundtrip"] }
 serde_path_to_error = "0.1.20"
 smallvec = { version = "1.16.6", features = ["const_new", "may_dangle", "serde", "specialization", "union"] }
 soft-canonicalize = { version = "0.5.6", default-features = false }

@@ -91,6 +91,7 @@ final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate {
     var lastEvent: [String: String] = [:]   // 各角色最近一次状态的事件名（打断 / 出错停下是 Stop + surprised / oops，follow-policy.js 认它）
 
     // 贴边 用的
+    var reactTo: [String: Any] = [:]   // 各角色 character.json 里的 reactTo（代演谁）
     var dock: String?            // "left" / "right"
     var dockOut = false          // 跑出来了
     var dockHover = false
