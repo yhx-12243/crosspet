@@ -1,5 +1,5 @@
 diff --git a/src/de.rs b/src/de.rs
-index 9dc8e79..b00b92d 100644
+index 835bb56..0b543c4 100644
 --- a/src/de.rs
 +++ b/src/de.rs
 @@ -4,7 +4,7 @@ use crate::error::{Error, ErrorCode, Result};
@@ -21,10 +21,10 @@ index 9dc8e79..b00b92d 100644
  #[cfg(feature = "std")]
  #[cfg_attr(docsrs, doc(cfg(feature = "std")))]
 diff --git a/src/error.rs b/src/error.rs
-index b74f444..d164757 100644
+index ca33e7c..1148d21 100644
 --- a/src/error.rs
 +++ b/src/error.rs
-@@ -111,6 +111,13 @@ impl Error {
+@@ -113,6 +113,13 @@ impl Error {
          self.classify() == Category::Eof
      }
  
@@ -38,7 +38,7 @@ index b74f444..d164757 100644
      /// The kind reported by the underlying standard library I/O error, if this
      /// error was caused by a failure to read or write bytes on an I/O stream.
      ///
-@@ -126,7 +133,7 @@ impl Error {
+@@ -128,7 +135,7 @@ impl Error {
      /// impl<'a> Read for ReaderThatWillTimeOut<'a> {
      ///     fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
      ///         if self.0.is_empty() {
@@ -47,7 +47,7 @@ index b74f444..d164757 100644
      ///         } else {
      ///             self.0.read(buf)
      ///         }
-@@ -233,7 +240,7 @@ struct ErrorImpl {
+@@ -235,7 +242,7 @@ struct ErrorImpl {
      column: usize,
  }
  
@@ -56,7 +56,7 @@ index b74f444..d164757 100644
      /// Catchall for syntax error messages
      Message(Box<str>),
  
-@@ -312,7 +319,7 @@ pub(crate) enum ErrorCode {
+@@ -322,7 +329,7 @@ pub(crate) enum ErrorCode {
  
  impl Error {
      #[cold]
@@ -66,7 +66,7 @@ index b74f444..d164757 100644
              err: Box::new(ErrorImpl { code, line, column }),
          }
 diff --git a/src/lib.rs b/src/lib.rs
-index 19307bf..2c5ae38 100644
+index e7fb401..8ef05f3 100644
 --- a/src/lib.rs
 +++ b/src/lib.rs
 @@ -368,6 +368,7 @@
@@ -169,7 +169,7 @@ index 4af97fb..046bde9 100644
  
          let alternate = f.alternate();
 diff --git a/tests/test.rs b/tests/test.rs
-index f2c3d49..18692c1 100644
+index 833b52e..dadb224 100644
 --- a/tests/test.rs
 +++ b/tests/test.rs
 @@ -2244,7 +2244,7 @@ struct FailReader(io::ErrorKind);
