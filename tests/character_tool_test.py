@@ -73,7 +73,7 @@ class Brief(unittest.TestCase):
                 (talk / f).parent.mkdir(exist_ok=True)
                 (talk / f).write_text((character.TALK / f).read_text(encoding="utf-8"), encoding="utf-8")
             (talk / "设定").mkdir()
-            (talk / "设定" / f"{cid}.md").write_text(profile, encoding="utf-8")
+            (talk / f"设定/{cid}.md").write_text(profile, encoding="utf-8")
             with mock.patch.object(character, "TALK", talk):
                 return character.make_briefs(cid)
 
@@ -131,9 +131,9 @@ class Pack(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         root = Path(tmp.name)
-        b = root / "art" / "任务" / "b"
+        b = root / "art/任务/b"
         (b / "提示词").mkdir(parents=True)
-        (root / "art" / "交接-API生图").mkdir()
+        (root / "art/交接-API生图").mkdir()
         (root / "art/交接-API生图/新角色与新皮肤.md").write_text("## 0. API\n参数\n\n## 1. 流程\n不要\n", encoding="utf-8")
         for c in "xy":
             (root / "ref" / c).mkdir(parents=True)
@@ -142,12 +142,12 @@ class Pack(unittest.TestCase):
         for c in "xy":
             items.append({"char": c, "pose": "pat", "state": "待画"})
             lines = "\n".join(f"  {i}. `{a.format(c=c)}`（参考）" for i, a in enumerate(attachments, 1))
-            (b / "提示词" / f"{c}__pat.md").write_text(f"{lines}\n\n## 提示词\n\n```text\nDRAW {c}\n```\n", encoding="utf-8")
+            (b / f"提示词/{c}__pat.md").write_text(f"{lines}\n\n## 提示词\n\n```text\nDRAW {c}\n```\n", encoding="utf-8")
         items.append({"char": "z", "pose": "pat", "state": "已导入"})
         (b / "状态.json").write_text(json.dumps({"items": items}), encoding="utf-8")
         with mock.patch.object(character, "ROOT", root), contextlib.redirect_stdout(io.StringIO()):
             character.cmd_pack("b")
-        return root / "output" / "画师交接" / "b"
+        return root / "output/画师交接/b"
 
     def test_pack(self):
         out = self.pack(["ref/{c}/v1.png", "art/任务/b/成品/{c}__edge__vN.png"])

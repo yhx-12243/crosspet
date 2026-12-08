@@ -2,14 +2,14 @@ cargo-features = ["unstable-editions"]
 
 [package]
 name = "crosspet-relay"
-version = "1.4.2+3"
+version = "1.4.2+4"
 edition = "future"
 
 [dependencies]
 axum = { version = "0.8.9" }
 bytes = { version = "1.12.2", features = ["serde"] }
 compact_str = { version = "0.10.0", features = ["schemars", "serde"] }
-env_logger = { version = "0.11.12", default-features = false, features = ["auto-color", "humantime"] }
+env_logger = { version = "0.11.13", default-features = false, features = ["auto-color", "humantime"] }
 futures-util = { version = "0.3.34", features = ["unstable"] }
 hashbrown = { version = "0.17.2", features = ["nightly", "serde"] }
 http = "1.6.0"
@@ -19,7 +19,7 @@ hyper-util = "0.1.21"
 log = { version = "0.4.35", features = ["release_max_level_info"] }
 parking_lot = "0.13.0"
 rmcp = { git = "https://github.com/modelcontextprotocol/rust-sdk", default-features = false, features = ["macros", "server", "transport-streamable-http-server"] }
-serde = { version = "1.0.229", features = ["derive"] }
+serde = { version = "1.0.230", features = ["derive"] }
 serde_json = { version = "1.0.157", features = ["float_roundtrip"] }
 serde_path_to_error = "0.1.20"
 smallvec = { version = "1.16.6", features = ["const_new", "may_dangle", "serde", "specialization", "union"] }

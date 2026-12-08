@@ -6,7 +6,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-SCRIPT = Path(__file__).resolve().parent.parent / "tools" / "art_work.py"
+SCRIPT = Path(__file__).resolve().parent.parent / "tools/art_work.py"
 SPEC = importlib.util.spec_from_file_location("art_work", SCRIPT)
 work = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(work)
@@ -18,7 +18,7 @@ class ArtWorkTest(unittest.TestCase):
         self.addCleanup(self.temp.cleanup)
         self.root = Path(self.temp.name)
         self.batch = "测试批次"
-        self.directory = self.root / "art" / "任务" / self.batch
+        self.directory = self.root / "art/任务" / self.batch
         (self.directory / "提示词").mkdir(parents=True)
         (self.directory / "成品").mkdir()
         self.ref = self.root / "定妆.png"
@@ -28,7 +28,7 @@ class ArtWorkTest(unittest.TestCase):
         (self.directory / "状态.json").write_text(json.dumps({"items": items}, ensure_ascii=False))
 
     def prompt(self, pose, attachment="定妆.png", char="pet", unique=False):
-        p = self.directory / "提示词" / f"{char}__{pose}.md"
+        p = self.directory / f"提示词/{char}__{pose}.md"
         refs = f"- 唯一附件：`{attachment}`\n" if unique else f"- 附件（按顺序附上）：\n  1. `{attachment}`\n"
         p.write_text(f"# test\n- 保存到：`art/任务/{self.batch}/成品/{char}__{pose}__vN.png`\n"
                      + refs + "\n## 提示词\n```text\nkeep exact face\n```\n")
@@ -37,7 +37,7 @@ class ArtWorkTest(unittest.TestCase):
     def packet(self, plan, index=0):
         out = self.root / "work"
         work.write_plan(plan, out)
-        return out / f"{index + 1:03d}" / "packet.json"
+        return out / f"{index + 1:03d}/packet.json"
 
     def test_plan_preserves_scope_order_and_all_source_bytes(self):
         items = [{"char": "pet", "pose": p, "state": s} for p, s in
@@ -64,7 +64,7 @@ class ArtWorkTest(unittest.TestCase):
         self.prompt("left")
         self.prompt("right", f"art/任务/{self.batch}/成品/pet__left__vN.png")
         for n in [1, 2]:
-            (self.directory / "成品" / f"pet__left__v{n}.png").write_bytes(f"v{n}".encode())
+            (self.directory / f"成品/pet__left__v{n}.png").write_bytes(f"v{n}".encode())
         packet = self.packet(work.build_plan(self.root, self.batch))
         right = work.inspect_packet(packet)["items"][1]
         self.assertEqual(right["action"], "wait_dependency")
@@ -80,13 +80,13 @@ class ArtWorkTest(unittest.TestCase):
         self.state([item])
         self.prompt("run")
         packet = self.packet(work.build_plan(self.root, self.batch))
-        (self.directory / "成品" / "pet__run__v1.png").write_bytes(b"saved before disconnect")
+        (self.directory / "成品/pet__run__v1.png").write_bytes(b"saved before disconnect")
         self.assertEqual(work.inspect_packet(packet)["items"][0]["action"], "check_existing_first")
         item.update(state="机检不过", version=1)
         self.state([item])
         self.assertEqual(work.inspect_packet(packet)["items"][0]["attempts_remaining"], 2)
         for n in [2, 3]:
-            (self.directory / "成品" / f"pet__run__v{n}.png").write_bytes(b"retry")
+            (self.directory / f"成品/pet__run__v{n}.png").write_bytes(b"retry")
         item["version"] = 3
         self.state([item])
         result = work.inspect_packet(packet)["items"][0]
@@ -108,9 +108,9 @@ class ArtWorkTest(unittest.TestCase):
         item = {"char": "pet", "pose": "run", "state": "退回", "pick": 1, "version": 1}
         self.state([item])
         self.prompt("run")
-        (self.directory / "成品" / "pet__run__v1.png").write_bytes(b"picked")
+        (self.directory / "成品/pet__run__v1.png").write_bytes(b"picked")
         packet = self.packet(work.build_plan(self.root, self.batch))
-        (self.directory / "成品" / "pet__run__v2.png").write_bytes(b"new")
+        (self.directory / "成品/pet__run__v2.png").write_bytes(b"new")
         item.update(state="待验收", checks=[{"level": "ok", "msg": "机检通过"}])
         self.state([item])
         text = work.receipt(packet)
@@ -121,9 +121,9 @@ class ArtWorkTest(unittest.TestCase):
         item = {"char": "pet", "pose": "run", "state": "退回", "pick": 1, "version": 1}
         self.state([item])
         self.prompt("run")
-        (self.directory / "成品" / "pet__run__v1.png").write_bytes(b"picked")
+        (self.directory / "成品/pet__run__v1.png").write_bytes(b"picked")
         packet = self.packet(work.build_plan(self.root, self.batch))
-        image = self.directory / "成品" / "pet__run__v2.png"
+        image = self.directory / "成品/pet__run__v2.png"
         image.write_bytes(b"new")
         before = (self.directory / "状态.json").read_bytes()
         checked = []
@@ -152,7 +152,7 @@ class ArtWorkTest(unittest.TestCase):
 
     def test_worker_interpreter_keeps_venv_symlink_instead_of_resolving_to_base_python(self):
         self.state([])
-        interpreter = self.root / "venv" / "bin" / "python3"
+        interpreter = self.root / "venv/bin/python3"
         interpreter.parent.mkdir(parents=True)
         interpreter.symlink_to(Path(work.sys.executable))
         plan = work.build_plan(self.root, self.batch, worker_python=interpreter)
@@ -258,7 +258,7 @@ class ArtWorkTest(unittest.TestCase):
         packet = self.packet(work.build_plan(self.root, self.batch))
         manifest = packet.parent.parent / "manifest.json"
         job = work.dispatch_manifest(manifest)
-        (self.directory / "成品" / "pet__run__v1.png").write_bytes(b"partial result")
+        (self.directory / "成品/pet__run__v1.png").write_bytes(b"partial result")
         finished = work.release_dispatch(manifest, job["owner"], "blocked", "生图工具不可用，已保存先前结果")
         self.assertTrue(finished["progress"])
         self.assertTrue(finished["paused"])

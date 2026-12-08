@@ -197,7 +197,7 @@ def make_dress_base(src, out, side, edge):
 def write_dress_prompt(batch, item, ch, pose, src):
     side = (pose["side"] or "").upper()
     edge = any(r in pose["rules"] for r in ("贴边", "探头"))
-    base = batch_dir(batch) / "底图" / f"{ch['dress']}__{pose['pose']}.png"
+    base = batch_dir(batch) / f"底图/{ch['dress']}__{pose['pose']}.png"
     make_dress_base(src, base, side, edge)
     attach = [(base, f"底图：原版 {ch['dress']} 的 {pose['pose']}，要改的就是它")]
     attach += [(ROOT / r, "衣服参考：只看衣服，不要照它画脸") for r in ch["refs"]]
@@ -213,7 +213,7 @@ def write_dress_prompt(batch, item, ch, pose, src):
     if item.get("notes"):
         md += ["", "## 上次退回的原因（这次一定要改掉）", ""] + [f"- {n}" for n in item["notes"]]
     md += ["", "## 提示词", "", "```text", text, "```", ""]
-    p = batch_dir(batch) / "提示词" / f"{ch['id']}__{pose['pose']}.md"
+    p = batch_dir(batch) / f"提示词/{ch['id']}__{pose['pose']}.md"
     p.parent.mkdir(parents=True, exist_ok=True)
     p.write_text("\n".join(md))
 

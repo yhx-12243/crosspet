@@ -9,7 +9,7 @@ extension App {
     /// 设置「角色」页卡片墙用的图：角色文件夹里的展示立绘 portrait（衣服卡）、探头头像 avatar（角色卡）和待机图 idle，只给存在的文件
     /// （页面按「展示图 → 待机图 → 色块」退）。和 Windows 版 CardImages.Of 一致
     func cardImages(_ id: String) -> [String: String] {
-        let dir = charactersDir.appendingPathComponent(id)
+        let dir = charactersDir.resolvingSymlinksInPath().appendingPathComponent(id)
         var d: [String: String] = [:]
         for stem in ["portrait", "portrait-card", "avatar", "idle"] {   // portrait-card：卡片用的小图
             if let f = ["webp", "png"].map({ dir.appendingPathComponent("\(stem).\($0)") }).first(where: { FileManager.default.fileExists(atPath: $0.path) }) {

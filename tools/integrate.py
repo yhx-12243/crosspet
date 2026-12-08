@@ -1001,7 +1001,7 @@ def agy_cli_path(is_win: bool | None = None) -> str | None:
         HOME / ".gemini/antigravity-cli/bin" / exe,
     ]
     if win:
-        local = Path(os.environ.get("LOCALAPPDATA") or (HOME / "AppData/Local"))
+        local = Path(os.getenv("LOCALAPPDATA", HOME / "AppData/Local"))
         cands.append(local / "agy/bin" / exe)
         cands.append(local / "Programs/antigravity-cli" / exe)
     else:

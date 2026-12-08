@@ -173,9 +173,9 @@ class IntegrationTests(unittest.TestCase):
             self.assertIn('总开关', out.getvalue())
             # 只有 CrossPet 自己的东西（或者目录都没有）：不算装过 MiniMax Code
             with mock.patch.object(integrate, 'MINIMAX_HOME', Path(tmp) / 'none'), \
-                    mock.patch.object(integrate, 'MINIMAX_HOOKS', Path(tmp) / 'none' / 'hooks.json'), contextlib.redirect_stdout(io.StringIO()):
+                    mock.patch.object(integrate, 'MINIMAX_HOOKS', Path(tmp) / 'none/hooks.json'), contextlib.redirect_stdout(io.StringIO()):
                 integrate.minimax(True)
-            self.assertFalse((Path(tmp) / 'none' / 'hooks.json').exists())
+            self.assertFalse((Path(tmp) / 'none/hooks.json').exists())
     def test_minimax_template_uses_its_events_and_hook_knows_them(self):
         events = {'SessionStart', 'SessionEnd', 'UserPromptSubmit', 'PreToolUse', 'PermissionRequest', 'PostToolUse',
                   'SubagentStart', 'SubagentStop', 'Stop', 'PreCompact', 'PostCompact'}   # MiniMax Code 3.1 的 PLUGIN_HOOK_EVENTS
@@ -672,11 +672,11 @@ class AntigravityCliIntegrationTests(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.home = Path(self.tmp.name)
         self.gemini_dir = self.home / '.gemini'
-        self.hooks = self.gemini_dir / 'config' / 'hooks.json'
+        self.hooks = self.gemini_dir / 'config/hooks.json'
         self.patches = [
             mock.patch.object(integrate, 'HOME', self.home),
             mock.patch.object(integrate, 'ANTIGRAVITY_HOOKS', self.hooks),
-            mock.patch.object(integrate, 'DSH_PROFILE', self.home / '.dsh' / 'profiles' / 'desktop'),
+            mock.patch.object(integrate, 'DSH_PROFILE', self.home / '.dsh/profiles/desktop'),
         ]
         for p in self.patches:
             p.start()
@@ -705,7 +705,7 @@ class AntigravityCliIntegrationTests(unittest.TestCase):
         self.assertFalse(integrate.has_antigravity())
 
     def test_agy_cli_path_finds_windows_localappdata_agy_bin(self):
-        exe = self.home / 'agy' / 'bin' / 'agy.exe'
+        exe = self.home / 'agy/bin/agy.exe'
         exe.parent.mkdir(parents=True)
         exe.write_bytes(b'')
         with mock.patch.object(integrate.shutil, 'which', return_value=None), \

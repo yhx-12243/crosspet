@@ -35,7 +35,7 @@ def snapshot(path):
 def batch_path(root, batch):
     if not batch or Path(batch).name != batch or batch in {".", ".."}:
         raise ValueError("批次必须是 art/任务/ 下的一个文件夹名")
-    path = root / "art" / "任务" / batch
+    path = root / "art/任务" / batch
     if not (path / "状态.json").is_file():
         raise ValueError(f"没有批次状态文件：{path / '状态.json'}")
     return path
@@ -92,7 +92,7 @@ def resolve_reference(root, declared):
 def describe_item(root, batch, item, number):
     directory = batch_path(root, batch)
     key = f"{item['char']}:{item['pose']}"
-    prompt = directory / "提示词" / f"{item['char']}__{item['pose']}.md"
+    prompt = directory / f"提示词/{item['char']}__{item['pose']}.md"
     info = {"key": key, "number": number, "char": item["char"], "pose": item["pose"],
             "state": item["state"], "notes": item.get("notes", []),
             "prompt": snapshot(prompt), "issues": []}
@@ -166,7 +166,7 @@ def build_plan(root, batch, max_items=2, reference_budget=6 * MIB, worker_python
 def packet_markdown(plan, packet, packet_path):
     root = Path(plan["root"])
     python = plan.get("worker_python", "python3")
-    helper = root / "tools" / "art_work.py"
+    helper = root / "tools/art_work.py"
     inspect_command = shlex.join([python, str(helper), "inspect", str(packet_path)])
     receipt_command = shlex.join([python, str(helper), "receipt", str(packet_path)])
     verify_command = shlex.join([python, str(helper), "verify", str(packet_path)])
@@ -284,7 +284,7 @@ def inspect_packet(path):
 
 def coordination_path(root, batch):
     key = hashlib.sha256(str(batch_path(root, batch).resolve()).encode()).hexdigest()[:20]
-    return root / "output" / "art-work" / ".dispatch" / f"{key}.json"
+    return root / f"output/art-work/.dispatch/{key}.json"
 
 
 @contextlib.contextmanager
@@ -357,7 +357,7 @@ def dispatch_manifest(path, resume_reason=None):
                                      ensure_ascii=False) + "\n")
             halt_path.unlink()
         for packet in plan["packets"]:
-            packet_path = path.parent / f"{packet['number']:03d}" / "packet.json"
+            packet_path = path.parent / f"{packet['number']:03d}/packet.json"
             status = inspect_packet(packet_path)
             remaining = [i for i in status["items"] if i["action"] != "skip"]
             if not remaining:
@@ -422,7 +422,7 @@ def verify_packet(path, checker=None):
     result, packet = inspect_packet(path), read_json(path)
     state = read_json(batch_path(Path(packet["root"]), packet["batch"]) / "状态.json")
     if checker is None:
-        source = Path(packet["root"]) / "tools" / "art.py"
+        source = Path(packet["root"]) / "tools/art.py"
         spec = importlib.util.spec_from_file_location("_crosspet_art_checks", source)
         module = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(module)
@@ -562,7 +562,7 @@ def main():
             if probe.returncode:
                 raise ValueError("所选 Python 缺少 Pillow/NumPy；请用 --python 指向现有美术运行环境。未安装或修改任何依赖。")
             result = build_plan(ROOT, args.batch, args.max_items, int(args.reference_budget_mib * MIB), args.python)
-            out = args.out or ROOT / "output" / "art-work" / args.batch / datetime.now().strftime("%Y%m%d-%H%M%S-%f")
+            out = args.out or ROOT / "output/art-work" / args.batch / datetime.now().strftime("%Y%m%d-%H%M%S-%f")
             path = write_plan(result, out)
             print(f"待执行 {result['pending_count']} 项，生成 {len(result['packets'])} 个工单。\n总控清单：{path}")
         elif args.command == "inspect":

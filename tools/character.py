@@ -20,8 +20,8 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-TALK = ROOT / "docs" / "prompts" / "台词"
-POSES = ROOT / "art" / "姿态"
+TALK = ROOT / "docs/prompts/台词"
+POSES = ROOT / "art/姿态"
 # 几处认模型的代码，新角色都要认得
 MODEL_FILES = ["integrations/crosspet-hook.py", "integrations/cursor/crosspet-cursor-bridge.py",
                "integrations/claude-code/mod/hooks/register.ts",
@@ -96,7 +96,7 @@ def voices():
 
 def profile(cid):
     """设定/<id>.md → (小节, 问题)"""
-    p = TALK / "设定" / f"{cid}.md"
+	p = TALK / f"设定/{cid}.md"
     if not p.exists():
         return {}, [f"没有 docs/prompts/台词/设定/{cid}.md（复制 模板/设定.md 来填）"]
     t = p.read_text(encoding="utf-8")
@@ -166,7 +166,7 @@ def make_briefs(cid):
         "皮肤口吻表": table(["皮肤", "是谁", "口吻"], skin_rows), "专属台词": "",
     })
     if base:   # 原角色有、台词表里没列的键（专属动作、额度重置……）：附上原版的话当参考
-        known = set(re.findall(r"[a-z]\w+", "\n".join(x for x in (TALK / "模板" / "台词.md").read_text(encoding="utf-8").splitlines()
+        known = set(re.findall(r"[a-z]\w+", "\n".join(x for x in (TALK / "模板/台词.md").read_text(encoding="utf-8").splitlines()
                                                        if x.startswith("| "))))
         extra = {k: v for k, v in config(base)["lines"].items() if k not in known}
         if extra:
@@ -182,7 +182,7 @@ def make_briefs(cid):
 
 def fill(tpl, values, is_skin):
     """模板里 <!--角色-->…<!--/角色--> 只给角色，<!--皮肤--> 同理"""
-    t = (TALK / "模板" / f"{tpl}.md").read_text(encoding="utf-8")
+    t = (TALK / f"模板/{tpl}.md").read_text(encoding="utf-8")
     drop, keep = ("角色", "皮肤") if is_skin else ("皮肤", "角色")
     t = re.sub(rf"^<!--{drop}-->\n.*?^<!--/{drop}-->\n", "", t, flags=re.M | re.S)
     t = re.sub(rf"^<!--/?{keep}-->\n", "", t, flags=re.M)
@@ -204,21 +204,21 @@ def cmd_brief(cid):
 # ---------------- 给 API 画师的交接包 ----------------
 
 def cmd_pack(batch):
-    src = ROOT / "art" / "任务" / batch
+    src = ROOT / "art/任务" / batch
     if not (src / "状态.json").exists():
         sys.exit(f"没有批次 {batch}，先用 tools/art.py new 出题")
     guide = read("art/交接-API生图/新角色与新皮肤.md")
     api = re.search(r"^## 0\. .*?(?=^## 1\. )", guide, re.M | re.S)
     if not api:
         sys.exit("art/交接-API生图/新角色与新皮肤.md 里找不到第 0 节")
-    out = ROOT / "output" / "画师交接" / batch
+    out = ROOT / "output/画师交接" / batch
     if out.exists():
         sys.exit(f"已经有了，不覆盖（确定要重出就先挪走）：{out.relative_to(ROOT)}")
     parts, files, waiting, missing = [], set(), [], []
     for item in json.loads((src / "状态.json").read_text(encoding="utf-8"))["items"]:
         if item["state"] not in ("待画", "机检不过", "退回"):
             continue
-        p = src / "提示词" / f"{item['char']}__{item['pose']}.md"
+        p = src / f"提示词/{item['char']}__{item['pose']}.md"
         t = p.read_text(encoding="utf-8")
         prompt = re.search(r"## 提示词\s*```text\n(.*?)\n```", t, re.S).group(1)
         why = re.search(r"## 上次退回的原因.*?(?=## 提示词)", t, re.S)

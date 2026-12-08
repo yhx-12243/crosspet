@@ -493,7 +493,7 @@ class LinuxIntegrateAndProbeTests(unittest.TestCase):
     def test_no_undefined_self_attributes_in_linux_shell(self):
         import ast
 
-        for py_path in sorted((REPO / "app" / "linux").glob("*.py")):
+        for py_path in sorted((REPO / "app/linux").glob("*.py")):
             tree = ast.parse(py_path.read_text(encoding="utf-8"), str(py_path))
             for node in ast.walk(tree):
                 if not isinstance(node, ast.ClassDef):

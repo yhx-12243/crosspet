@@ -8,14 +8,14 @@ import sys
 import time
 from pathlib import Path
 
-mode = os.environ.get("FAKE_AGY_MODE", "ok")
+mode = os.getenv("FAKE_AGY_MODE", "ok")
 if sys.argv[1:] == ["--version"]:
     print("0.0.0-fake")
     sys.exit(0)
 if sys.argv[1:3] != ["usage", "--json"]:
     sys.exit(2)
 
-fixture = Path(__file__).resolve().parent / "fixtures" / "antigravity" / "cli-usage.json"
+fixture = Path(__file__).resolve().parent / "fixtures/antigravity/cli-usage.json"
 if mode == "hang":
     time.sleep(3600)
 elif mode == "auth":

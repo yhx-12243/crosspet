@@ -1256,7 +1256,7 @@ index 3709527b..b9240a0f 100644
  
  impl fmt::Debug for Node {
 diff --git a/axum/src/routing/route.rs b/axum/src/routing/route.rs
-index d291500f..fc6ce221 100644
+index d291500f..cc86dcd6 100644
 --- a/axum/src/routing/route.rs
 +++ b/axum/src/routing/route.rs
 @@ -44,12 +44,8 @@ impl<E> Route<E> {
@@ -1274,6 +1274,15 @@ index d291500f..fc6ce221 100644
      }
  
      pub(crate) fn oneshot_inner(&self, req: Request) -> RouteFuture<E> {
+@@ -109,7 +105,7 @@ where
+ 
+     #[inline]
+     fn call(&mut self, req: Request<B>) -> Self::Future {
+-        self.call_ref(req)
++        self.call_ref(req.map(Body::new))
+     }
+ }
+ 
 diff --git a/axum/src/routing/url_params.rs b/axum/src/routing/url_params.rs
 index 9d5b92cf..32445674 100644
 --- a/axum/src/routing/url_params.rs
