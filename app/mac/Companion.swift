@@ -178,7 +178,10 @@ final class Companion: NSObject, WKNavigationDelegate {
         client = newClient; quota = newQuota; label = newLabel
         guard ready else { return }
         if roleChanged { js("setRole('companion', \(roleInfoJSON))") }   // 页面按新的 label 改小字
-        if characterChanged { js("setCharacter(\(app.quote(character)), true)") }   // 噗一下换成她。只有和主桌宠对调才会走到这里：她是被换下来的，不是新来的，不说登场招呼
+        if characterChanged {
+            js("setCharacter(\(app.quote(character)), true)")    // 噗一下换成她。只有和主桌宠对调才会走到这里：她是被换下来的，不是新来的，不说登场招呼
+            if dock != nil, !dockOut { DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { [weak self] in self?.applyDock() } }
+        }
         if clientChanged { app.feedCompanion(self) }
         else if quotaChanged {
             if quota { app.quotaCodes(character).forEach { js($0) } } else { js("setQuota(\(app.quote(character)), null)") }
@@ -393,20 +396,17 @@ final class Companion: NSObject, WKNavigationDelegate {
         var f = panel.frame
         let peek = dockHover
         js("setTucked(\(app.quote(side)), \(peek))")
-        let cutKey = side + (peek ? "-peek" : "")
+        let cutKey = side + "-" + character
         let place = { [weak self] (cut: Double) in
             guard let self, self.dock == side, !self.dockOut, self.dockHover == peek else { return }
             f.origin.x = App.tuckX(side, cut: cut, zoom: f.width / self.pageSize.width, vf)
             if abs(f.origin.x - self.panel.frame.origin.x) > 1 { self.slide(to: f) }
         }
         if let cut = dockCut[cutKey] { place(cut); return }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { [weak self] in
-            guard let self, self.ready, self.dock == side, !self.dockOut, self.dockHover == peek else { return }
-            self.web.evaluateJavaScript("dockCut(\(self.app.quote(side)))") { [weak self] r, _ in
-                guard let cut = (r as? NSNumber)?.doubleValue else { return }
-                self?.dockCut[cutKey] = cut
-                place(cut)
-            }
+        self.web.evaluateJavaScript("dockCut(\(self.app.quote(side)), \(self.app.quote(character)))") { [weak self] r, _ in
+            guard let cut = (r as? NSNumber)?.doubleValue else { return }
+            self?.dockCut[cutKey] = cut
+            place(cut)
         }
     }
     func slide(to frame: NSRect) {

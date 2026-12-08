@@ -15,10 +15,7 @@
 //   外壳 → 页面：render(view)（合着的封面，量好尺寸发 {size}）、openBook()（窗口摆好、显示后调：翻开）、closeBook()（翻回去，翻完发 {closed}）
 //   页面 → 外壳：{ ready }（载入完）、{ size: { w, h } }、{ closed }（翻完了，外壳关窗口）
 // 点 × 或按 Esc 也是 closeBook()。notebook.html?demo=<角色> 用示例数据看样式（开发用，不进菜单）
-function toShell(msg) {
-  try { window.webkit?.messageHandlers?.notebook?.postMessage(msg) } catch {}
-  try { window.chrome?.webview?.postMessage(msg) } catch {}
-}
+let post = msg => window.chrome?.webview ? window.chrome.webview.postMessage(msg) : window.webkit?.messageHandlers?.notebook?.postMessage(msg)
 const root = document.getElementById('root')
 const reduced = () => window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
 let closing = false, openTimer = null, closeTimer = null, flipTimer = null, flipping = false
@@ -28,7 +25,7 @@ const PAD_X = 44, PAD_Y = 66
 const baseW = () => (root.querySelector('.wrap')?.offsetWidth || 364) + PAD_X
 const baseH = () => root.offsetHeight + PAD_Y
 function sizeNow() {
-  toShell({ size: { w: Math.ceil(baseW() * zoom), h: Math.ceil(baseH() * zoom) } })
+  post({ size: { w: Math.ceil(baseW() * zoom), h: Math.ceil(baseH() * zoom) } })
 }
 // ---- 拖边缩放（11-18 反馈：Windows 100% / 125% 缩放下本子偏小、字发虚）----
 // 拖右边、下边或右下角：整本按比例放大缩小（transform，排版和分页不变），80%–180%，不超过屏幕；大小记在本机，下次打开照旧
@@ -142,7 +139,7 @@ function closeBook() {
   document.body.className = ''
   void document.body.offsetWidth
   document.body.className = 'closing'
-  closeTimer = setTimeout(() => toShell({ closed: true }), reduced() ? 170 : 780)
+  closeTimer = setTimeout(() => post({ closed: true }), reduced() ? 170 : 780)
 }
 // 翻页：点书签或翻页角。翻到第二页：一张纸从右往左翻过去（纸盖住时就换好了页）；翻回来：纸翻回来盖住再换。
 // 第几页记在 #root 上（body 的类给翻开 / 合上用）；两页叠在同一个格子里，窗口大小不变
@@ -223,8 +220,8 @@ if (demo) {
   render(view)
   setTimeout(openBook, 300)
   // 收起后过一会儿再翻开一次，方便反复看动画
-  toShell = msg => { if (msg.closed) setTimeout(() => { render(view); setTimeout(openBook, 300) }, 500) }
+  post = msg => { if (msg.closed) setTimeout(() => { render(view); setTimeout(openBook, 300) }, 500) }
 }
-toShell({ ready: true })
+post({ ready: true })
 </script>
 </body></html>

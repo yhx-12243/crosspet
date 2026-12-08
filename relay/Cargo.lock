@@ -76,7 +76,7 @@ checksum = "1505bd5d3d116872e7271a6d4e16d81d0c8570876c8de68093a09ac269d8aac0"
 [[package]]
 name = "axum"
 version = "0.8.9"
-source = "git+https://github.com/tokio-rs/axum#fc42041259aa0d72320be2ef7b313a3a1fbc648e"
+source = "git+https://github.com/tokio-rs/axum#dea772ac440eb76b1362eb0c60b6a2b76c6eb383"
 dependencies = [
  "axum-core",
  "bytes",
@@ -109,7 +109,7 @@ dependencies = [
 [[package]]
 name = "axum-core"
 version = "0.5.6"
-source = "git+https://github.com/tokio-rs/axum#fc42041259aa0d72320be2ef7b313a3a1fbc648e"
+source = "git+https://github.com/tokio-rs/axum#dea772ac440eb76b1362eb0c60b6a2b76c6eb383"
 dependencies = [
  "bytes",
  "futures-core",
@@ -223,7 +223,7 @@ dependencies = [
 
 [[package]]
 name = "crosspet-relay"
-version = "1.4.2+2"
+version = "1.4.2+3"
 dependencies = [
  "axum",
  "bytes",
@@ -1212,7 +1212,7 @@ checksum = "121c2a6cda46980bb0fcd1647ffaf6cd3fc79a013de288782836f6df9c48780e"
 [[package]]
 name = "tower-serve"
 version = "0.1.0"
-source = "git+https://github.com/tokio-rs/axum#fc42041259aa0d72320be2ef7b313a3a1fbc648e"
+source = "git+https://github.com/tokio-rs/axum#dea772ac440eb76b1362eb0c60b6a2b76c6eb383"
 dependencies = [
  "axum-core",
  "futures-core",
