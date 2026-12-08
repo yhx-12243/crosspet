@@ -154,7 +154,7 @@ index 039fdf2..1af838c 100644
  }
  
 diff --git a/crates/rmcp/src/task_manager.rs b/crates/rmcp/src/task_manager.rs
-index 9ef116b..28f152c 100644
+index 1b11fcc..f678e8e 100644
 --- a/crates/rmcp/src/task_manager.rs
 +++ b/crates/rmcp/src/task_manager.rs
 @@ -21,7 +21,7 @@ use std::{
