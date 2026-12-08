@@ -24,6 +24,7 @@ extension App {
         w.isReleasedWhenClosed = false
         w.center()
         let v = WKWebView(frame: w.contentView!.bounds, configuration: config)
+        v.isInspectable = true
         v.autoresizingMask = [.width, .height]
         v.navigationDelegate = self
         v.loadFileURL(root.appendingPathComponent("web/devconsole.html").resolvingSymlinksInPath(), allowingReadAccessTo: commonRoot)

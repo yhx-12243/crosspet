@@ -518,7 +518,7 @@ ANTIGRAVITY_TOOLS = {
     "running": ("run_command", "command_status", "send_command_input", "read_terminal", "shell_exec", "execute_notebook"),
     "searching": ("search_web", "read_url_content", "open_browser_url", "read_browser_page", "browser_subagent"),
     "drawing": ("generate_image",),
-    "delegating": ("invoke_subagent",),
+    "delegating": ("invoke_subagent", "send_message"),   # send_message：给子代理捎话
 }
 # 这些是 Antigravity 内部的记账 / 提问步骤，不算干活
 ANTIGRAVITY_IGNORE = ("task_boundary", "notify_user", "planner_response", "ask_question", "ask_permission",
@@ -670,6 +670,7 @@ elif name in ("SessionEnd",):
 
 state = {"pose": pose, "event": name, "tool": tool, "ts": time.time(),
          "host": source_host, "session": turn_sid, "turn": effective_turn}
+borrowed = False
 if pose == "thinking" and name in ("PreInvocation", "PostToolUse", "AfterTool"):
     # 快的工具（ls、读文件、grep）从开始到结束常常不到 0.3 秒，桌宠每 0.3 秒才读一次，
     # 刚写的工具动作会被「回去思考」直接盖掉（Antigravity 甚至几毫秒内就开始下一轮思考）。
@@ -680,10 +681,18 @@ if pose == "thinking" and name in ("PreInvocation", "PostToolUse", "AfterTool"):
         "character": character,
         "client": client,
     })
-    if isinstance(prev, dict) \
-            and prev.get("event") == "PreToolUse" and time.time() - float(prev.get("ts", 0)) < 3 \
-            and (prev.get("host"), prev.get("session"), prev.get("turn")) == (source_host, turn_sid, effective_turn):
-        state.update(after=prev.get("pose"), afterTs=prev.get("ts"), tool=prev.get("tool", ""))
+    if isinstance(prev, dict):
+        if prev.get("event") == "PreToolUse" and time.time() - float(prev.get("ts", 0)) < 3 \
+                and (prev.get("host"), prev.get("session"), prev.get("turn")) == (source_host, turn_sid, effective_turn):
+            state.update(after=prev.get("pose"), afterTs=prev.get("ts"), tool=prev.get("tool", ""))
+        elif arg_event and name == "PreInvocation" and prev.get("host") == source_host:
+            # Antigravity 派子代理：子代理是新的会话，一派出去就开始思考，上面按会话比对会把「派小帮手」挡掉。
+            # 一次派好几个时接着往下捎（同一个 afterTs，桌宠只演一遍）
+            carried = prev.get("event") == "PreInvocation" and prev.get("after") == "delegating"
+            at = prev.get("afterTs") if carried else prev.get("ts")
+            if (carried or (prev.get("event") == "PreToolUse" and prev.get("pose") == "delegating")) and time.time() - float(at or 0) < 3:
+                state.update(after="delegating", afterTs=at, tool=prev.get("tool", ""))
+                borrowed = True   # 别的会话派的：不算进这个会话自己的卡片
 
 if name == "SessionStart" and str(event.get("source", "")).lower() in ("compact", "resume"):
     # 压缩 / 恢复不是新的一轮。丢掉它，免得把正在做的动作盖成待机。
@@ -721,7 +730,7 @@ if session_id and (pose or name == "SessionEnd"):
             "who": character,
             "sid": session_id,
             "state": {
-                "pose": state.get("after") or pose if pose == "thinking" else pose,
+                "pose": state.get("after") or pose if pose == "thinking" and not borrowed else pose,
                 "event": state.get("event", ""),
                 "tool": state.get("tool", tool),
                 "ts": state.get("ts", time.time()),

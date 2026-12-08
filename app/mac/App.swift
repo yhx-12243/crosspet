@@ -43,11 +43,7 @@ final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate {
     var devWeb: WKWebView?
     var settingsWindow: NSWindow?
     var settingsWeb: WKWebView?
-    var charactersWindow: NSWindow?   // 换角色窗口：和设置页同一套状态（pushSettings 两个都推）
-    var charactersWeb: WKWebView?
     var pendingSettingsTab: String?   // 设置窗口加载完后切到哪个标签页（从「新功能」卡片打开时是 news）
-    var feedbackWindow: NSWindow?
-    var feedbackWeb: WKWebView?
     var defaultNames: [String: String] = [:]   // id → character.json 里的原名（设置页显示占位用）
     var accents: [String: String] = [:]   // id → character.json 的 accent（设置页角色卡底色）
     var pauseRealEvents = false {              // 控制台里测试时，先不让真实 AI 的状态打扰桌宠
@@ -72,6 +68,7 @@ final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate {
     // Gemini 额度 用的
     var agySession: URLSession?
     var agyPort: (pid: Int32, port: Int)?
+    var agyTurnEnd: DispatchWorkItem?   // Antigravity 回完一轮后要查的那次额度
     var agyLast: (quota: [String: Any], at: Date)?   // 最后一次问到的 Gemini 额度：Antigravity 关了 / 问不到时接着显示它，并标上时间（同 codexLast）
     var agyInFlight = false
     var agyLiveFromCli = false
@@ -178,7 +175,7 @@ final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate {
 
     // 反馈问题 用的
     let launchedAt = Date()
-    var diagText = ""   // 接入工具的诊断（integrate.py diagnose），反馈窗口打开时跑一次
+    var diagText = ""   // 接入工具的诊断（integrate.py diagnose），反馈页打开时跑一次
 
     // MARK: 启动
 
@@ -207,6 +204,7 @@ final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate {
         let petConfig = WKWebViewConfiguration()
         petConfig.userContentController.add(DevBridge(app: self, kind: .pet), name: "pet")   // 桌宠页面 → App（「新功能」卡片的「去看看」）
         web = WKWebView(frame: container.bounds, configuration: petConfig)
+        web.isInspectable = true
         web.setValue(false, forKey: "drawsBackground")
         web.autoresizingMask = [.width, .height]
         web.navigationDelegate = self

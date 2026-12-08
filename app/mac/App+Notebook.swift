@@ -74,6 +74,7 @@ extension App {
         p.isReleasedWhenClosed = false
         p.collectionBehavior = panel.collectionBehavior
         let v = WKWebView(frame: p.contentView!.bounds, configuration: config)
+        v.isInspectable = true
         v.setValue(false, forKey: "drawsBackground")
         v.autoresizingMask = [.width, .height]
         v.loadFileURL(root.appendingPathComponent("web/notebook.html").resolvingSymlinksInPath(), allowingReadAccessTo: commonRoot)

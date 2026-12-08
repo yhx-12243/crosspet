@@ -60,9 +60,13 @@ extension App {
                         DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in self?.refreshCodexQuota(.turnEnd) }
                     } else { codexBusyAt = stamp }   // 在干活：定时查额度改成 1 分钟一次（codexTickDue）
                 } else if kind == "state", id == "gemini", Self.isAntigravityState(parsed) {
-                    if text.contains("\"event\": \"Stop\"") || text.contains("\"event\":\"Stop\"") {
+                    // Antigravity 回完一轮：也马上查一次。子代理会连着结束好几个，只查最后一次
+                    if parsed?["event"] as? String == "Stop" {
                         agyBusyAt = nil
-                        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in self?.refreshAntigravityQuota(.turnEnd) }
+                        agyTurnEnd?.cancel()
+                        let ask = DispatchWorkItem { [weak self] in self?.refreshAntigravityQuota(.turnEnd) }
+                        agyTurnEnd = ask
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5, execute: ask)
                     } else { agyBusyAt = stamp }
                 }
             }

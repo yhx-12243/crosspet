@@ -73,6 +73,7 @@ final class Companion: NSObject, WKNavigationDelegate {
         panel.level = app.panel.level
         panel.hidesOnDeactivate = false
         panel.collectionBehavior = app.panel.collectionBehavior
+        web.isInspectable = true
         web.setValue(false, forKey: "drawsBackground")
         web.autoresizingMask = [.width, .height]
         web.navigationDelegate = self

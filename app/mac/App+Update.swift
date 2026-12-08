@@ -8,7 +8,7 @@ extension App {
     // 每 3 小时（和电脑醒来时）查一次 GitHub 上最新的 Release（只读公开的版本号，不发送任何数据）。
     // 自己 fork 的话改这里的仓库名。
     // 完整版本号（测试版带后缀，如 1.2.5-beta.1）存在自定义字段里；CFBundleShortVersionString 按苹果要求只放数字部分
-    var currentVersion: String { "1.4.2+1" }
+    var currentVersion: String { "1.4.2+2" }
 
     /// 语义化版本比较：先比 主.次.补丁；一样时正式版比测试版新（1.2.4 < 1.2.5-beta.1 < 1.2.5-beta.2 < 1.2.5）
     func isNewer(_ tag: String, than current: String) -> Bool {
@@ -172,8 +172,6 @@ extension App {
             if let tab = pendingSettingsTab { pendingSettingsTab = nil; webView.evaluateJavaScript("showTab(\(quote(tab)))", completionHandler: nil) }
             return
         }
-        if webView === feedbackWeb { return }   // 反馈页面自己发 get 来要信息
-        if webView === charactersWeb { pushSettings(); return }
         if webView === devWeb {
             let info = ["version": currentVersion, "feedbackPath": feedbackURL.path]
             let data = (try? JSONSerialization.data(withJSONObject: info)).flatMap { String(data: $0, encoding: .utf8) } ?? "{}"
