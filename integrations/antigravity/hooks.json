@@ -25,6 +25,13 @@
         "command": "python3 \"$HOME/Library/Application Support/CrossPet/crosspet-hook.py\" gemini Stop",
         "timeout": 5
       }
+    ],
+    "SessionEnd": [
+      {
+        "type": "command",
+        "command": "python3 \"$HOME/Library/Application Support/CrossPet/crosspet-hook.py\" gemini SessionEnd",
+        "timeout": 5
+      }
     ]
   }
 }

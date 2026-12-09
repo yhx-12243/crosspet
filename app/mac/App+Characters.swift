@@ -134,7 +134,7 @@ extension App {
         if bundle == "cn.trae.app" { return "trae" }   // TRAE 国内版
         if bundle == "com.zhukunpenglinyutong.ccgui" { return "ccgui" }
         if Self.isQoder(bundle) { return "qoder" }
-        if bundle == "com.minimax.agent" { return "minimax" }   // MiniMax Code 桌面版
+        if bundle == "com.minimax.agent" || bundle == "com.minimax.agent.cn" { return "minimax" }   // MiniMax Code 桌面版
         // Chrome（正式版、Beta、Dev、Canary）：CrossPet 扩展按当前标签页是哪家的聊天网页写 chrome-host.json（见 chrome/background.js）
         if bundle == "com.google.Chrome" || bundle.hasPrefix("com.google.Chrome.") { return "chrome" }
         return nil
