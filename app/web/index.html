@@ -232,6 +232,7 @@ addEventListener('error', e => {
   if (imageErrors.length > 5) imageErrors.shift()
 }, true)
 </script>
+<script src="lang.js"></script>
 <script src="effects.js"></script>
 <script src="text-size.js"></script>
 <script src="codex-quota.js"></script>
@@ -534,6 +535,8 @@ function farewell(line, ms = 2000) {
   farewellLine = line || pick(linesOf('bye') || ['']) || ''
   say(farewellLine)
 }
+// 气泡里现在还是不是这句（繁体显示时，气泡里的字已经转过）
+const bubbleSays = line => { const now = $('bubble').textContent; return now === line || now === globalThis.Lang?.t(line) }
 function say(line) {
   if (farewellLine !== null && line !== farewellLine) return
   const b = $('bubble')
@@ -1261,7 +1264,7 @@ function configHealed() {
   if (egg || farewellLine !== null) return
   const line = 'Claude 配置被改掉了，已接回～新会话生效'
   say(line)
-  setTimeout(() => { if ($('bubble').textContent === line) say('') }, 9000)
+  setTimeout(() => { if (bubbleSays(line)) say('') }, 9000)
 }
 
 // 换了衣服（皮肤）：外壳重新 init 过立绘清单后调它，正在显示的就是这个角色就重新换上
@@ -1274,7 +1277,7 @@ function refreshLook(id) {
   // 换上的不是要的那件（外壳没换成、这期间你手动换了别的）就不说
   if (ol?.id === id && Date.now() - ol.at < 8000 && (manifest.characters[id]?.skin || '') === ol.skin) {
     const key = ol.key
-    characterTimeout(() => { if (charId === id && !egg) { const line = pick(linesOf(key) || ['']); say(line); clearTimeout(outfitSayTimer); outfitSayTimer = characterTimeout(() => { if ($('bubble').textContent === line) say('') }, 6000) } }, 700, id)
+    characterTimeout(() => { if (charId === id && !egg) { const line = pick(linesOf(key) || ['']); say(line); clearTimeout(outfitSayTimer); outfitSayTimer = characterTimeout(() => { if (bubbleSays(line)) say('') }, 6000) } }, 700, id)
   }
 }
 
@@ -1497,7 +1500,7 @@ function multiSay(kind) {
   if (!line) return
   say(line)
   clearTimeout(multi.sayTimer)
-  multi.sayTimer = setTimeout(() => { if ($('bubble').textContent === line) say('') }, 4000)
+  multi.sayTimer = setTimeout(() => { if (bubbleSays(line)) say('') }, 4000)
 }
 function multiPose() {
   if (!multi) return
@@ -2176,7 +2179,7 @@ function notebookFor(ch) {
   const friend = v.friend && { ...v.friend, image: chars[v.friend.id]?.poses?.idle?.[0] || null }
   // 批注每次打开随机挑一句（按数字的档），落款按深夜 / 忙 / 好久不见 / 纪念日换（notebook-lines.js）；character.json 写了的照旧优先
   const nowMs = Date.now(), skin = chars[ch]?.skin || ''
-  return { ...v, friend, notes: chars[ch]?.notebook?.notes ?? null, sign: chars[ch]?.notebook?.sign ?? null,
+  return { ...v, lang: globalThis.Lang?.current, friend, notes: chars[ch]?.notebook?.notes ?? null, sign: chars[ch]?.notebook?.sign ?? null,
            notesPicked: NotebookLines.notesFor(ch, v, undefined, skin), signPicked: NotebookLines.signFor(ch, v, nowMs, undefined, skin), page2: notebookPage2(ch, v, names, nowMs) }
 }
 // 第二页：和她一起站过的朋友（最多 4 个，心多的在前）各写的一块、路过插一嘴的、最近她参与的几段对话（notebook-friends.js 挑文案）
@@ -2329,7 +2332,7 @@ function chat(line, look, fx, ms) {
   }
   say(line)
   clearTimeout(chatTimer)
-  chatTimer = setTimeout(() => { if ($('bubble').textContent === line) say('') }, CHAT_MS)
+  chatTimer = setTimeout(() => { if (bubbleSays(line)) say('') }, CHAT_MS)
 }
 setInterval(tryPairChat, FRIEND_TICK)
 
@@ -2443,6 +2446,17 @@ function handleClick(kind, x, y) {
   show(kind === 'poke' ? pokePose : 'pat', true)
 }
 
+// macOS 点她打开对应应用（App+AppClick.swift）：外壳数好了是第几下，这里看点没点在「新功能」卡片上。
+// 点在卡片上照卡片办；点在她身上告诉外壳开哪个：主桌宠带上她占着的客户端，额外那只外壳自己知道
+function appClick(x, y) {
+  const card = $('newsCard')
+  if (!card.classList.contains('hidden')) {
+    const r = toCanvas(card.getBoundingClientRect())
+    if (x >= r.left && x <= r.left + r.width && y >= r.top && y <= r.top + r.height) return handleClick('pat', x, y)
+  }
+  post({ openApp: true, client: role === 'main' ? Companions.clickClient(mainCharacter(), claim, sessions, Date.now()) : null })
+}
+
 // ---- 甩她 / 红温 ----
 // 按住她快速来回甩，红温值往上加（甩 1 秒左右不耐烦，3～4 秒红温）：
 // 20 不耐烦（annoyed）→ 45 鼓脸（puffed）→ 75 红温（redhot，冒蒸汽、发抖），红温后背过身去赌气（sulk）。
@@ -2519,7 +2533,7 @@ function setPluginUpdates(list) {
   let tries = 0
   const attempt = () => {
     // 闲着才说：不在干活、没在演彩蛋、没在说别的话；等不到就过一会儿再看，最多等十来分钟
-    if (pose === 'idle' && !egg && aiActivity() !== 'work' && $('bubble').classList.contains('hide')) { say(tip.say); setTimeout(() => { if ($('bubble').textContent === tip.say) say('') }, 9000); return }
+    if (pose === 'idle' && !egg && aiActivity() !== 'work' && $('bubble').classList.contains('hide')) { say(tip.say); setTimeout(() => { if (bubbleSays(tip.say)) say('') }, 9000); return }
     if (++tries < 30) setTimeout(attempt, 20000)
   }
   setTimeout(attempt, 15000)
@@ -2540,7 +2554,7 @@ function complain(key, fallback) {
   const line = pick(linesOf(key) || fallback)
   say(line)
   clearTimeout(complainTimer)
-  complainTimer = setTimeout(() => { if ($('bubble').textContent === line) say('') }, 3500)
+  complainTimer = setTimeout(() => { if (bubbleSays(line)) say('') }, 3500)
 }
 function wobbleCards() {
   const c = $('cards')

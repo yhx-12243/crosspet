@@ -169,6 +169,16 @@ export const register: Register = on => {
     return next(e)
   })
 
+  on('session.end', async ($, e, next) => {
+    const sid = e.sessionId
+    if (sid) {
+      const who = actors.get(sid) ?? ID
+      actors.delete(sid)
+      await dropSession($, who, sid)
+    }
+    return next(e)
+  })
+
   on('prompt.submit', async ($, e, next) => {
     tools = 0
     await setState($, { pose: 'listening', event: 'UserPromptSubmit', tool: '', ts: Date.now() / 1000 })

@@ -8,7 +8,7 @@ extension App {
     // 每 3 小时（和电脑醒来时）查一次 GitHub 上最新的 Release（只读公开的版本号，不发送任何数据）。
     // 自己 fork 的话改这里的仓库名。
     // 完整版本号（测试版带后缀，如 1.2.5-beta.1）存在自定义字段里；CFBundleShortVersionString 按苹果要求只放数字部分
-    var currentVersion: String { "1.4.2+4" }
+    var currentVersion: String { "1.4.2+5" }
 
     /// 语义化版本比较：先比 主.次.补丁；一样时正式版比测试版新（1.2.4 < 1.2.5-beta.1 < 1.2.5-beta.2 < 1.2.5）
     func isNewer(_ tag: String, than current: String) -> Bool {
@@ -101,7 +101,7 @@ extension App {
                     let alert = NSAlert()
                     alert.messageText = tag.isEmpty ? "暂时连不上 GitHub" : "已经是最新版（\(self.currentVersion)）"
                     NSApp.activate(ignoringOtherApps: true)
-                    alert.runModal()
+                    _ = alert.runInLanguage()
                 }
             }
     }
@@ -114,7 +114,7 @@ extension App {
         alert.addButton(withTitle: "更新")
         alert.addButton(withTitle: "取消")
         NSApp.activate(ignoringOtherApps: true)
-        guard alert.runModal() == .alertFirstButtonReturn else { return }
+        guard alert.runInLanguage() == .alertFirstButtonReturn else { return }
         updating = true
         js("setUpdateProgress(0, \(quote("正在下载新版本…")))")
         let logURL = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Logs/CrossPet-update.log")
@@ -157,7 +157,7 @@ extension App {
                 fail.addButton(withTitle: "打开下载页")
                 fail.addButton(withTitle: "取消")
                 NSApp.activate(ignoringOtherApps: true)
-                if fail.runModal() == .alertFirstButtonReturn { self.openRelease() }
+                if fail.runInLanguage() == .alertFirstButtonReturn { self.openRelease() }
             }
         }
         do { try p.run() } catch { progressTimer.invalidate(); updating = false; js("endUpdate()"); openRelease() }
@@ -194,7 +194,7 @@ extension App {
         if let side = defaults.string(forKey: "dock"), edgeDockEnabled {   // 上次是贴着边的
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in self?.setDock(side) }
         }
-        js("setPetOpacity(\(petOpacity)); setAuraMode(\(quote(auraMode))); setShowName(\(showName)); setShowMinis(\(showMinis)); setMinisFrom(\(quote(minisFrom))); setAgyQuotaMode(\(quote(agyQuotaMode))); setEggsEnabled(\(eggsEnabled)); setPowerSave(\(powerSave)); setNeverSleep(\(noSleep)); setQuotaAggregate(\(quotaAggregate)); setCodexResets(\(codexResets)); setPeakStyle(\(quote(peakStyle))); setQuotaStyle(\(quote(quotaStyle))); setPeakSkins(\(peakSkinsJSON)); \(breakRemindersJS)")
+        js("setLanguage(\(quote(Lang.current))); setPetOpacity(\(petOpacity)); setAuraMode(\(quote(auraMode))); setShowName(\(showName)); setShowMinis(\(showMinis)); setMinisFrom(\(quote(minisFrom))); setAgyQuotaMode(\(quote(agyQuotaMode))); setEggsEnabled(\(eggsEnabled)); setPowerSave(\(powerSave)); setNeverSleep(\(noSleep)); setQuotaAggregate(\(quotaAggregate)); setCodexResets(\(codexResets)); setPeakStyle(\(quote(peakStyle))); setQuotaStyle(\(quote(quotaStyle))); setPeakSkins(\(peakSkinsJSON)); \(breakRemindersJS)")
         applySizes(anchor: .corner)   // 解锁过文字大小的：按画布重设窗口，左下角不动（锁着的尺寸不变）
         updatePageHidden()
         stamps = [:]

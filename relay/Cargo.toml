@@ -2,7 +2,7 @@ cargo-features = ["unstable-editions"]
 
 [package]
 name = "crosspet-relay"
-version = "1.4.2+4"
+version = "1.4.2+5"
 edition = "future"
 
 [dependencies]
