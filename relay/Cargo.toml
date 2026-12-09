@@ -2,7 +2,7 @@ cargo-features = ["unstable-editions"]
 
 [package]
 name = "crosspet-relay"
-version = "1.4.2+7"
+version = "1.4.2+8"
 edition = "future"
 
 [dependencies]
@@ -15,7 +15,7 @@ hashbrown = { version = "0.17.2", features = ["nightly", "serde"] }
 http = "1.6.0"
 http-body-util = "0.1.5"
 hyper = { version = "1.13.1", features = ["nightly"] }
-hyper-util = "0.1.21"
+hyper-util = "0.1.22"
 log = { version = "0.4.35", features = ["release_max_level_info"] }
 parking_lot = "0.13.0"
 rmcp = { git = "https://github.com/modelcontextprotocol/rust-sdk", default-features = false, features = ["macros", "server", "transport-streamable-http-server"] }

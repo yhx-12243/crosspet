@@ -116,17 +116,17 @@ export function apply(ctx, config = {}) {
       .catch(() => {});
     // 中途换了模型：一轮开头（agent/pre-step 不带会话，看不到换了模型）已经记到了换下来的那个角色身上，
     // 后面的工具、完成都记到新角色，换下来的就一直停在听 / 思考。别的会话还在用她干活时不动她
-    if (next !== prev) state("idle", "Stop", "", prev);
+    if (next !== prev) state("idle", "Stop", session?.id ?? "", "", prev);
   }
 
   let seenAt = 0;
   let clientChain = Promise.resolve();
-  function state(pose, event, tool = "", who = character) {
+  function state(pose, event, sid = "", tool = "", who = character) {
     if (Date.now() - seenAt > 10000) {   // 心跳：最近一次收到消息（桌宠记下来，设置和反馈里看）
       seenAt = Date.now();
       writeNow("seen-deepseek", Math.floor(seenAt / 1000)).catch(() => {});
     }
-    ledger(event, tool, "shown", `${who} ${pose}`);
+    ledger(event, tool, sid, "shown", `${who} ${pose}`);
     const s = { pose, event, tool, ts: Date.now() / 1000 };
     const warn = (e) => ctx.logger?.warn?.(`crosspet: 写状态失败 ${String(e)}`);
     const main = writeJson(`${who}-state.json`, s).catch(warn);
@@ -139,46 +139,46 @@ export function apply(ctx, config = {}) {
   // ---- 事件记录（反馈「AI 干活时她没反应」用）：数据目录 events/deepseek.jsonl，格式和 crosspet-hook.py 一样（见 docs/架构.md「记录」）。
   // 只记事件名、工具名、结果，不记消息和工具参数；只留最近 200 行。插件只有一个进程，按顺序排队写就行
   let ledgerChain = Promise.resolve();
-  function ledger(ev, tool, result, detail) {
+  function ledger(ev, tool, sid, result, detail) {
     ledgerChain = ledgerChain.then(() =>
       relay("ledger", { name: ID, ev, tool, sid, result, detail, turn: false }),
     ).catch(() => {});   // 记录写不了不能影响插件本身
   }
 
-  ctx.on("agent/created", () => { state("idle", "SessionStart"); });
-  ctx.on("agent/pre-step", async ({ messages }, next) => {
+  ctx.on("agent/created", ({ agent }) => { state("idle", "SessionStart", agent?.id ?? ""); });
+  ctx.on("agent/pre-step", async ({ agent, messages }, next) => {
     if (messages?.length) {
       tools = 0;
-      state("listening", "UserPromptSubmit");
+      state("listening", "UserPromptSubmit", agent?.id ?? "");
       pollBalanceSoon();   // 充完值回来一说话，余额马上跟上
     }
     return next();
   });
   ctx.on("tools/pre-execute", async (exec, next) => {
     tools += 1;
-    state(poseForTool(exec.name, exec.arguments), "PreToolUse", String(exec.name ?? ""));
+    state(poseForTool(exec.name, exec.arguments), "PreToolUse", exec.agent?.id ?? "", String(exec.name ?? ""));
     return next();
   });
   ctx.on("tools/post-execute", async (exec, result, next) => {
-    state(failed(result) ? "oops" : "thinking", "PostToolUse", String(exec.name ?? ""));
+    state(failed(result) ? "oops" : "thinking", "PostToolUse", exec.agent?.id ?? "", String(exec.name ?? ""));
     return next();
   });
-  ctx.on("agent/turn-stopping", () => {
-    state(tools >= BIG_JOB_TOOLS ? "proud" : "happy", "Stop");
+  ctx.on("agent/turn-stopping", ({ agent }) => {
+    state(tools >= BIG_JOB_TOOLS ? "proud" : "happy", "Stop", agent?.id ?? "");
     tools = 0;
     pollBalanceSoon();   // 这一轮花掉的钱
   });
   // 要你授权：只旁听，决定原样交回给 Harness。自动放行的请求也会经过这里，
   // 所以超过 0.4 秒还没答复（真的在等人）才换成等你回答的表情，免得干活时一闪一闪
-  ctx.on("approval/request", async (_request, next) => {
-    const waiting = setTimeout(() => state("asking", "PermissionRequest"), 400);
+  ctx.on("approval/request", async (request, next) => {
+    const waiting = setTimeout(() => state("asking", "PermissionRequest", request?.agent?.id ?? ""), 400);
     try {
       return await next();
     } finally {
       clearTimeout(waiting);
     }
   });
-  ctx.on("subagent/start", () => state("delegating", "SubagentStart"));
+  ctx.on("subagent/start", info => state("delegating", "SubagentStart", info?.parentSessionId ?? ""));
   // 压缩上下文：会话日志里的 compaction/start、compaction/end
   // ---- 多会话：按对话另记 <角色>-sessions.json（{会话id: {pose, event, ts, client}}）----
   // 好几个对话同时在干活时桌宠演「手忙脚乱」，每个对话一张小卡片。全靠 session/event：每条都带着是哪个对话，
@@ -186,7 +186,7 @@ export function apply(ctx, config = {}) {
   const turnTools = {};    // 会话id → 这一轮用了几次工具
   function noteSession(session, pose, ev) {
     const header = session?.header;
-    if (!session?.id || header?.origin === "subagent" || header?.parentSession !== undefined) return;
+    if (!session?.id || header?.origin === "subagent" || header?.delegationDepth > 0) return;
     let who = ID;
     try { const r = session.requestContext?.(); if (r?.provider || r?.model) who = characterFor(r.provider, r.model, custom); } catch {}
     const now = Date.now() / 1000;
@@ -224,13 +224,13 @@ export function apply(ctx, config = {}) {
     // 正常完成由 agent/turn-stopping 处理，这里补上被你打断、出错停下的情况，不然会一直停在思考
     if (event?.type === "turn/end") {
       const kind = event.data?.reason?.kind;
-      if (kind === "aborted") { tools = 0; state("surprised", "Stop"); }
-      else if (kind === "error") { tools = 0; state("oops", "Stop"); }
+      if (kind === "aborted") { tools = 0; state("surprised", "Stop", session?.id ?? ""); }
+      else if (kind === "error") { tools = 0; state("oops", "Stop", session?.id ?? ""); }
     }
-    if (event?.type === "compaction/start") state("compact", "PreCompact");
-    else if (event?.type === "compaction/end") state("thinking", "PostCompact");
+    if (event?.type === "compaction/start") state("compact", "PreCompact", session?.id ?? "");
+    else if (event?.type === "compaction/end") state("thinking", "PostCompact", session?.id ?? "");
   });
-  ctx.on("subagent/end", () => state("thinking", "SubagentStop"));
+  ctx.on("subagent/end", info => state("thinking", "SubagentStop", info?.parentSessionId ?? ""));
 
   // ---- 余额 ----
   // 两条路，都是 Harness 官方接口，Key / 登录凭据都只在 Harness 内部使用，插件只拿到余额数字：
