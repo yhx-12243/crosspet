@@ -2,7 +2,7 @@
 	"manifest_version": 3,
 	"name": "CrossPet",
 	"description": "CrossPet 桌宠联动",
-	"version": "1.4.3.2",
+	"version": "1.4.3.3",
 	"permissions": ["nativeMessaging", "tabs", "storage"],
 	"icons": {
 		"16": "icons/icon16.png",

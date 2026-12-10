@@ -428,8 +428,7 @@ DSH_PROFILE = dsh_profile()
 DSH_PLUGIN_NAME = "@local/dsh-plugin-crosspet"
 DSH_PLUGIN_DIR = SUPPORT / "dsh-plugin-crosspet"
 DSH_BLOCK_END = "# ── CrossPet 结束 ──"
-DSH_BLOCK = f"""
-{DSH_BLOCK_START} ──
+DSH_BLOCK = f"""{DSH_BLOCK_START} ──
 # 把 DeepSeek 的工作状态和余额写给桌宠；移除本段即恢复原样。
 - insert:
     - id: crosspet
@@ -618,7 +617,7 @@ def deepseek(install: bool) -> None:
                 save_json(DSH_PLUGIN_DIR / "package.json", pj)
         except Exception:
             pass
-        deps[DSH_PLUGIN_NAME] = f"link:{DSH_PLUGIN_DIR.as_posix()}"
+        deps[DSH_PLUGIN_NAME] = f"link:{(REPO / 'integrations/deepseek/dsh-plugin-crosspet/lib/index.js').as_posix()}"
         link.parent.mkdir(parents=True, exist_ok=True)
         remove_link(link)
         make_link(link, DSH_PLUGIN_DIR)
@@ -1502,12 +1501,12 @@ def plugin_status(ids=None, bundled: Path = None, plugin_dir: Path = None, state
     bundled = bundled or (REPO / "integrations/deepseek/dsh-plugin-crosspet/lib/index.js")
     plugin_dir = plugin_dir or DSH_PLUGIN_DIR
     state_dir = state_dir or STATE_DIR
+    version = _plugin_version(bundled)
     try:
         running = json.loads((state_dir / "deepseek-plugin.json").read_text(encoding="utf-8")).get("plugin")
     except Exception:
         running = None
-    return [{"id": "deepseek", "label": "DeepSeek Harness", "bundled": _plugin_version(bundled),
-             "installed": _plugin_version(plugin_dir / "lib/index.js"), "running": running}]
+    return [{"id": "deepseek", "label": "DeepSeek Harness", "bundled": version, "installed": version, "running": running}]
 SEEN_KEY = {"claude-hooks": "claude", 
             "claude-mod": "claude-mod", 
             "codex": "gpt", 
