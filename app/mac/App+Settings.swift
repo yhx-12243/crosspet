@@ -186,7 +186,7 @@ extension App {
             "updating": updating,
             "plugins": (try? JSONSerialization.jsonObject(with: Data(pluginStatus.utf8))) ?? [],
         ]
-        if let list = integrated, integrateScript != nil {
+        if let list = integrated {
             state["integrations"] = Self.integrationTargets.map {
                 ["id": $0.id, "label": $0.label, "note": $0.note, "installed": list.contains($0.id),
                  "lastSeen": lastSeen[Self.seenKeys[$0.id] ?? ""].map { Date().timeIntervalSince1970 - $0 as Any } ?? NSNull()] as [String: Any]

@@ -128,7 +128,7 @@ extension App {
                 web.evaluateJavaScript("JSON.stringify(diagnosePets(\(winsJson)))") { r, _ in finish(r as? String ?? "网页没有回应") }
                 DispatchQueue.main.asyncAfter(deadline: .now() + 2) { finish("网页没有回应") }
             case "diag":
-                if diagText.isEmpty, pythonReady, integrateScript != nil {
+                if diagText.isEmpty, pythonReady {
                     // 诊断要跑 python，卡住的话整份反馈都等不来：最多等 6 秒（页面点发送后最多等 8 秒），到点先写「诊断超时」
                     group.enter()
                     var answered = false
@@ -240,7 +240,7 @@ extension App {
         default:   // get：反馈页刚打开，先给开头和第二步的选项
             pushFacts([:])
             diagText = ""   // 每次打开反馈都重新诊断一次（要用时再跑）
-            if integrated == nil, integrateScript != nil {
+            if integrated == nil {
                 runIntegrate(["installed"]) { [weak self] out, _ in
                     let last = out.split(separator: "\n").last ?? "[]"
                     self?.integrated = (try? JSONSerialization.jsonObject(with: Data(last.utf8))) as? [String] ?? []

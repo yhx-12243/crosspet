@@ -26,22 +26,14 @@ extension App {
         ("trae", "TRAE（字节）", "默认由豆包来演；还要在 TRAE 设置 → Hooks 里打开「已配置的 Hooks」"),
         ("minimax", "MiniMax Code", "按当前模型换角色，默认由 MiniMax 来演；新开的对话生效"),
     ]
-    var integrateScript: URL? {
-        let url = Bundle.main.resourceURL!.appendingPathComponent("tools/integrate.py")
-        return FileManager.default.fileExists(atPath: url.path) ? url : nil
-    }
 
     /// 后台跑一次接入工具，回调里拿到输出和退出码
     func runIntegrate(_ args: [String], done: @escaping (String, Int32) -> Void) {
-        guard let script = integrateScript else { done("App 里没有接入工具", -1); return }
+        let script = root.appendingPathComponent("integrate.py")
         DispatchQueue.global(qos: .userInitiated).async {
             let p = Process()
-            p.executableURL = URL(fileURLWithPath: "/usr/bin/python3")
-            p.arguments = [script.path] + args
-            var env = ProcessInfo.processInfo.environment
-            env["PYTHONDONTWRITEBYTECODE"] = "1"   // 别往 App 包里写缓存（会破坏签名）
-            env["PATH"] = "/usr/bin:/bin:/usr/sbin:/sbin:/opt/homebrew/bin:/usr/local/bin:" + (env["PATH"] ?? "")
-            p.environment = env
+            p.executableURL = URL(fileURLWithPath: "/usr/bin/env")
+            p.arguments = ["python3", script.path] + args
             let pipe = Pipe()
             p.standardOutput = pipe; p.standardError = pipe
             var output = ""
@@ -101,7 +93,7 @@ extension App {
     }
     func healIntegrations() {
         healTimes = healTimes.filter { Date().timeIntervalSince($0) < 3600 }
-        guard healTimes.count < 6, pythonReady, integrateScript != nil else { return }
+        guard healTimes.count < 6, pythonReady else { return }
         runIntegrate(["heal"]) { [weak self] out, code in
             guard let self, code == 0 else { return }
             let last = out.split(separator: "\n").last ?? "[]"
@@ -286,7 +278,7 @@ extension App {
         case "action":
             switch msg["name"] as? String {
             case "checkUpdate": checkForUpdate(manual: true)
-            case "openCharacters": openCharacters()
+            case "openCharacters": NSWorkspace.shared.open(charactersDir)
             case "openCodexResets": NSWorkspace.shared.open(URL(string: "https://codex-resets.com")!)
             case "openData": NSWorkspace.shared.open(root)
             case "openReleases": NSWorkspace.shared.open(URL(string: "https://github.com/lokicorvus/crosspet/releases")!)

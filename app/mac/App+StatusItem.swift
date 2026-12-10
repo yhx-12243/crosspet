@@ -142,7 +142,6 @@ extension App {
         }
     }
 
-    @objc func openCharacters() { NSWorkspace.shared.open(charactersDir) }
     @objc func reload() { web.reload() }
     @objc func resetPosition() {
         undock()
