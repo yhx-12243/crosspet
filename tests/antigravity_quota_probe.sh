@@ -6,25 +6,32 @@ cd "$(dirname "$0")/.."
 BIN=build/CrossPet.app/Contents/MacOS/CrossPet
 F=tests/fixtures/antigravity
 fail=0
-check() {   # 名字 样本 期望（Python 表达式，q 是结果）
+check() {   # 名字 样本 期望（Python 表达式，raw 是后端结构化结果，q 是网页 agy-quota.js 排版后的结果）
   out=$(perl -e 'alarm 5; exec @ARGV' "$BIN" --agy-quota-probe "$F/$2.json" 2>/dev/null || echo '"（没有输出）"')
-  python3 - "$1" "$3" "$out" <<'PY' || fail=1
+  rendered=$(node -e 'const { view } = require("./app/web/agy-quota.js"); const raw = JSON.parse(process.argv[1]); console.log(JSON.stringify(raw && raw.bars ? view(raw, "cg", 1790000000) : raw))' "$out" 2>/dev/null || echo 'null')
+  python3 - "$1" "$3" "$out" "$rendered" <<'PY' || fail=1
 import json, sys
-name, expect, out = sys.argv[1:4]
-try: q = json.loads(out)
-except Exception: q = None
+name, expect, out, rendered = sys.argv[1:5]
+try:
+  raw = json.loads(out)
+  q = json.loads(rendered)
+except Exception:
+  raw = q = None
 ok = False
-try: ok = bool(eval(expect, {"q": q}))
-except Exception: pass
-print(("PASS" if ok else "FAIL"), name, "" if ok else out)
+try:
+  no_shell_text = isinstance(raw, dict) and "text" not in raw and "low" not in raw
+  ok = no_shell_text and bool(eval(expect, {"raw": raw, "q": q}))
+except Exception:
+  pass
+print(("PASS" if ok else "FAIL"), name, "" if ok else f"raw={out} rendered={rendered}")
 sys.exit(0 if ok else 1)
 PY
 }
 # 2026-10-14 实测：非 Ultra 账号里「Gemini 4 Argon」标着不可用、额度信息是空的，以前被当成「剩 0%」排在第一行
 # 固定两行，和 Antigravity 自己「View Usage」的分组一样：Gemini 一行、Claude/GPT 一行，数字相同也不合并
-check "不可用的模型不算进额度" ultra-only-model 'q["text"].split(" ｜ ")[0].startswith("Gemini 剩余 100%") and q["text"].split(" ｜ ")[1] == "Claude/GPT 剩余 100%" and q["low"] is False'
-check "真用完了还是 0%" gemini-used-up 'q["text"].startswith("Gemini 剩余 0%") and "重置" in q["text"].split(" ｜ ")[0] and q["text"].split(" ｜ ")[1] == "Claude/GPT 剩余 100%" and q["low"] is True'
-check "两个池 + 不可用模型" two-pools-with-unavailable 'q["text"].startswith("Gemini 剩余 52%") and q["text"].split(" ｜ ")[1] == "Claude/GPT 剩余 99%" and " 0%" not in q["text"] and q["low"] is False'
+check "不可用的模型不算进额度" ultra-only-model 'q["text"].split(" ｜ ")[0].startswith("Gemini 剩余 100%") and q["text"].split(" ｜ ")[1].startswith("Claude/GPT 剩余 100%") and q["low"] is False'
+check "真用完了还是 0%" gemini-used-up 'q["text"].startswith("Gemini 剩余 0%") and "重置" in q["text"].split(" ｜ ")[0] and q["text"].split(" ｜ ")[1].startswith("Claude/GPT 剩余 100%") and q["low"] is True'
+check "两个池 + 不可用模型" two-pools-with-unavailable 'q["text"].startswith("Gemini 剩余 52%") and q["text"].split(" ｜ ")[1].startswith("Claude/GPT 剩余 99%") and " 0%" not in q["text"] and q["low"] is False'
 # 主要来源：额度汇总（RetrieveUserQuotaSummary，和 Antigravity 的「View Usage」同一份数据，刚对话完就更新）
 check "汇总：两组各一行，98% 是新数据" summary-live 'q["text"].split(" ｜ ")[0].startswith("Gemini 剩余 100%") and "重置" in q["text"].split(" ｜ ")[0] and q["text"].split(" ｜ ")[1].startswith("Claude/GPT 剩余 98% · ") and q["text"].split(" ｜ ")[1].endswith(" 重置") and q["low"] is False'
 check "汇总：用完时比例被省略，算 0%" summary-gemini-used-up 'q["text"].startswith("Gemini 剩余 0%") and q["low"] is True'
@@ -78,15 +85,22 @@ hub "坏文件跳过" 'q["token"] == "tok-old"'
 
 cli() {
   out=$(CROSSPET_AGY_BIN="$(pwd)/tests/fake_agy.py" FAKE_AGY_MODE="$2" CROSSPET_AGY_TIMEOUT="${3:-5}" perl -e 'alarm 5; exec @ARGV' "$BIN" --agy-cli-probe 2>/dev/null || echo '{"error":"no output"}')
-  python3 - "$1" "$4" "$out" <<'PY' || fail=1
+  rendered=$(node -e 'const { view } = require("./app/web/agy-quota.js"); const raw = JSON.parse(process.argv[1]); console.log(JSON.stringify(raw && raw.bars ? view(raw, "cg", 1790000000) : raw))' "$out" 2>/dev/null || echo 'null')
+  python3 - "$1" "$4" "$out" "$rendered" <<'PY' || fail=1
 import json, sys
-name, expect, out = sys.argv[1:4]
-try: q = json.loads(out)
-except Exception: q = None
+name, expect, out, rendered = sys.argv[1:5]
+try:
+  raw = json.loads(out)
+  q = json.loads(rendered)
+except Exception:
+  raw = q = None
 ok = False
-try: ok = bool(eval(expect, {"q": q}))
-except Exception: pass
-print(("PASS" if ok else "FAIL"), name, "" if ok else out)
+try:
+  no_shell_text = isinstance(raw, dict) and "text" not in raw and "low" not in raw
+  ok = no_shell_text and bool(eval(expect, {"raw": raw, "q": q}))
+except Exception:
+  pass
+print(("PASS" if ok else "FAIL"), name, "" if ok else f"raw={out} rendered={rendered}")
 sys.exit(0 if ok else 1)
 PY
 }

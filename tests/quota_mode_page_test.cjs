@@ -8,8 +8,7 @@ const path = require('path')
 const POSES = ['idle', 'thinking', 'listening', 'happy', 'tired']
 const manifest = { characters: Object.fromEntries(['claude', 'gemini'].map(id =>
   [id, { name: id, greeting: id + ' hello', lines: {}, poses: Object.fromEntries(POSES.map(p => [p, [`/characters/${id}/${p}.webp`]])) }])) }
-const SHELL_TEXT = 'Gemini 5小时 剩余 89% · 15:35 重置 ｜ Claude/GPT 5小时 剩余 100%'
-const sample = now => ({ text: SHELL_TEXT, low: false, bars: [
+const sample = now => ({ bars: [
   { label: 'Gemini 5小时', left: 0.89, reset: now + 3600, group: 'Gemini' },
   { label: 'Gemini 本周', left: 0.95, reset: now + 3 * 86400, group: 'Gemini' },
   { label: 'Claude/GPT 5小时', left: 1, group: 'Claude/GPT' },
@@ -65,6 +64,16 @@ const cases = [
     const e = await fresh(); e.run(`$('foot').offsetHeight = 40; setQuotaStyle('bars')`); feed(e)   // 假 DOM 没有排版：告诉它底栏放得下，不然退回文字
     const labels = e.run(`$('quota').children.map(r => r.children[0]?.textContent)`)
     assert(JSON.stringify(labels) === JSON.stringify(['5小时', '本周']), `bars: ${JSON.stringify(labels)}`)
+  }],
+  ['claude_bars_only_formatted_in_web', async () => {
+    const e = await fresh()
+    e.run(`setCharacter('claude'); setQuotaStyle('text')`)
+    await e.advance(1000)
+    // 即使外部夹带了旧 text，只要带 bars 前端也完全忽略外部 text、用 bars 自己拼
+    e.run(`setQuota('claude', { text: '外部旧文案 剩余 99%', low: false, bars: [{ label: '5小时', left: 0.08, reset: Date.now() / 1000 + 3600 }, { label: '本周', left: 0.6 }] })`)
+    const l = lines(e)
+    assert(l.length === 2 && /^5小时 剩余 8% · \d\d:\d\d 重置$/.test(l[0]) && l[1] === '本周 剩余 60%', `claude text: ${JSON.stringify(l)}`)
+    assert(e.run(`$('quota').classList.contains('low')`) === true, 'claude low')
   }],
 ]
 

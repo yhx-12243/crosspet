@@ -1,7 +1,7 @@
 // 额度条样式（设置「额度显示样式：额度条」）：单家显示时每个额度一行——名字、条、剩余百分比、短重置时间；条按剩余分三档变色。
 // 只做排版判断；画进小窗的 render 在浏览器里用。设计见 docs/superpowers/specs/2026-10-21-quota-bars-design.md，测试 tests/quota_bars.test.js
-// 数据：额度对象 q = { text, low, bars?, note? }。bars = [{ label, left（剩余 0–1）, reset?（Unix 秒）, group? }]；
-// 没有 bars（旧版 Claude mod、余额）就按 text 的固定格式拆，拆不动的那段照旧显示文字
+// 数据：额度对象 q = { bars, note? }。bars = [{ label, left（剩余 0–1）, reset?（Unix 秒）, group? }]；
+// 没有 bars（比如只有余额）返回 null，整块照旧按文字样式画
 ;(function (root) {
   const QA = root.QuotaAggregate || (typeof require !== 'undefined' ? require('./quota-aggregate.js') : null)
 
@@ -37,27 +37,9 @@
     return groups.map(e => { const b = QA.pickBar(e.list, e.g); return barRow(b, b.label, nowSec) })
   }
 
-  const SEG = /^(.+?) 剩余 (\d+)%(?: · (\S+) 重置)?(.*)$/
-  function fromText(q) {
-    let note = null
-    const rows = String(q.text).split(/\s*｜\s*/).filter(Boolean).map(seg => {
-      const m = SEG.exec(seg)
-      if (!m) return { kind: 'text', text: seg, low: !!q.low }
-      const [, label, p, when, tail] = m
-      const t = tail.trim().replace(/^\s*·\s*/, '')
-      if (t) note = t   // GPT 问不到时的「· 15:20 的数据」
-      const pct = Math.min(100, +p)
-      return { kind: 'bar', label, pct, level: level(pct), when: when || null }
-    })
-    return { rows, note }
-  }
-
   function of(q, nowSec) {
-    if (!q || !q.text) return null
-    const r = Array.isArray(q.bars) && q.bars.length ? { rows: fromBars(q.bars, nowSec), note: null } : fromText(q)
-    if (!r.rows.some(x => x.kind === 'bar')) return null   // 一根条都没有（只有余额）：整块照旧按文字样式画
-    if (q.note) r.note = q.note
-    return r
+    if (!q || !Array.isArray(q.bars) || !q.bars.length) return null
+    return { rows: fromBars(q.bars, nowSec), note: q.note || null }
   }
 
   // 画进名牌下面的小窗（只在浏览器里用）

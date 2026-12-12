@@ -1,5 +1,5 @@
 diff --git a/crates/rmcp/Cargo.toml b/crates/rmcp/Cargo.toml
-index 9fc9843..34f2714 100644
+index 3beef63..bab05b4 100644
 --- a/crates/rmcp/Cargo.toml
 +++ b/crates/rmcp/Cargo.toml
 @@ -21,7 +21,6 @@ features = [
@@ -275,7 +275,7 @@ index 8b65620..d186d0c 100644
      /// Load session state for the given `session_id`.
      ///
 diff --git a/crates/rmcp/src/transport/streamable_http_server/tower.rs b/crates/rmcp/src/transport/streamable_http_server/tower.rs
-index a5af358..e72094b 100644
+index bd5118b..7a114c3 100644
 --- a/crates/rmcp/src/transport/streamable_http_server/tower.rs
 +++ b/crates/rmcp/src/transport/streamable_http_server/tower.rs
 @@ -196,10 +196,10 @@ mod media_type_parsing_tests {
@@ -731,7 +731,7 @@ index a5af358..e72094b 100644
                  let stream =
                      futures::stream::once(async move { ServerSseMessage::from_message(response) });
                  // Prepend priming event if sse_retry configured
-@@ -2531,11 +2241,6 @@ where
+@@ -2550,11 +2260,6 @@ where
              .map_err(internal_error_response("close session"))?;
          // Remove from external store: a DELETE means the client intentionally
          // ends the session, so the store entry is no longer needed.

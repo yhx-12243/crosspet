@@ -104,7 +104,7 @@ const H = 3600, D = 86400
 test('bars（Antigravity）：Gemini + Argon 一行，Claude/GPT 的 5h | 周另起一行「Agy C/G」，行名按角色名', () => {
   const bars = [bar('Gemini 5小时', 1, 'Gemini', 5 * H), bar('Gemini 本周', 0.99, 'Gemini', 3 * D), bar('Argon 本周', 0.46, 'Argon', 4 * D),
                 bar('Claude/GPT 5小时', 1, 'Claude/GPT', 5 * H), bar('Claude/GPT 本周', 1, 'Claude/GPT', 6 * D)]
-  const list = rows({ claude: { text: '5小时 剩余 98% · 07:50 重置 ｜ 本周 剩余 99%' }, gemini: { text: '不会被用到 剩余 1%', bars } }, 'claude', ['claude', 'gemini'], nameOf)
+  const list = rows({ claude: { text: '5小时 剩余 98% · 07:50 重置 ｜ 本周 剩余 99%' }, gemini: { bars } }, 'claude', ['claude', 'gemini'], nameOf)
   assert.deepStrictEqual(list.map(r => r.name), ['Claude', 'Gemini', 'Agy C/G'])
   assert.deepStrictEqual(list.map(r => r.id), ['claude', 'gemini', 'gemini'])
   const [, main, cg] = list.map(text)

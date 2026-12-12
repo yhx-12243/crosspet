@@ -137,25 +137,15 @@ function poseForTool(tool: string): string {
 function quotaOf(limits: Limit[]) {
   const shown = limits.filter(l => l.kind === 'five_hour' || l.kind === 'seven_day' || l.kind === 'spend_limit')
   if (shown.length === 0) return null
-  const top = shown.reduce((a, b) => (b.percentUsed > a.percentUsed ? b : a))
-  const pad = (n: number) => String(n).padStart(2, '0')
-  const parts = shown.map(l => {
-    const label = l.kind === 'five_hour' ? '5小时' : l.kind === 'seven_day' ? '本周' : '花费'
-    let piece = `${label} 剩余 ${Math.max(0, 100 - Math.round(l.percentUsed))}%`
-    if (l === top && l.resetsAt) {
-      const d = new Date(l.resetsAt)
-      const soon = d.getTime() - Date.now() < 86_400_000
-      piece += ` · ${soon ? `${pad(d.getHours())}:${pad(d.getMinutes())}` : `${d.getMonth() + 1}/${d.getDate()}`} 重置`
+  const bars = shown.map(l => {
+    const reset = l.resetsAt ? Math.round(new Date(l.resetsAt).getTime() / 1000) : 0
+    return {
+      label: l.kind === 'five_hour' ? '5小时' : l.kind === 'seven_day' ? '本周' : '花费',
+      left: Math.max(0, 100 - Math.round(l.percentUsed)) / 100,
+      ...(reset > 0 ? { reset } : {}),
     }
-    return piece
   })
-  // 额度条样式（CrossPet 设置里「额度显示样式：额度条」）用的结构化数据：剩余比例 0–1、重置时刻 Unix 秒
-  const bars = shown.map(l => ({
-    label: l.kind === 'five_hour' ? '5小时' : l.kind === 'seven_day' ? '本周' : '花费',
-    left: Math.max(0, 100 - Math.round(l.percentUsed)) / 100,
-    ...(l.resetsAt ? { reset: Math.round(new Date(l.resetsAt).getTime() / 1000) } : {}),
-  }))
-  return { text: parts.join(' ｜ '), low: top.percentUsed >= 90, bars }
+  return { bars }
 }
 
 export const register: Register = on => {

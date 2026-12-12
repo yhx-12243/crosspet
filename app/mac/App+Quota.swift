@@ -361,12 +361,20 @@ extension App {
     /// 额度汇总或用户状态，哪种都认（汇总优先）
     static func antigravityParse(_ obj: Any) -> [String: Any]? { antigravitySummary(obj) ?? antigravityQuota(obj) }
 
+    static func parseISO(_ raw: String?) -> Date? {
+        guard let raw, !raw.isEmpty else { return nil }
+        let iso = ISO8601DateFormatter()
+        if let d = iso.date(from: raw), d.timeIntervalSince1970 > 0 { return d }
+        iso.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        if let d = iso.date(from: raw), d.timeIntervalSince1970 > 0 { return d }
+        return nil
+    }
+
     /// 额度汇总（RetrieveUserQuotaSummary）：Antigravity 自己分好组（「Gemini Models」「Claude and GPT models」「Gemini 4 Argon」……），
-    /// 每组一个或几个窗口（5h / 本周 / 今日……）。交出两样东西：
-    /// - text：关闭「合并显示各家额度」时用的，每组一行，一个组只留一个窗口（见下面的挑法），用「｜」隔开
-    /// - bars：结构化的额度条（和别家的 bars 同一个格式）：每个窗口一项 {label, left, reset?, group}，同一个池的窗口挨着排（短窗口在前）。
-    ///   label = 「池名 窗口名」（Gemini 5小时 / Argon 本周 / Claude/GPT 本周）；left 是剩余比例 0–1；reset 是重置时刻（Unix 秒，没有就不写）；
-    ///   group 是池名（额外加的，网页层不用去拆 label）。合并显示怎么排（Gemini + Arg 一行、Agy C/G 另起一行）由网页层按 bars 决定
+    /// 每组一个或几个窗口（5h / 本周 / 今日……）。只交出结构化的 bars：
+    /// 每个窗口一项 {label, left, reset?, group, fullGroup?}，同一个池的窗口挨着排（短窗口在前）。
+    /// label = 「池名 窗口名」（Gemini 5小时 / Argon 本周 / Claude/GPT 本周）；left 是剩余比例 0–1；reset 是重置时刻（Unix 秒，没有就不写）；
+    /// group 是池名；独立池名被缩短时额外带 fullGroup（如 Gemini 4 Argon）。文案排版、挑窗口、合并显示全由网页层决定
     static func antigravitySummary(_ obj: Any) -> [String: Any]? {
         guard let root = obj as? [String: Any] else { return nil }
         let groups: [[String: Any]]?
@@ -379,24 +387,6 @@ extension App {
             groups = nil
         }
         guard let groups else { return nil }
-        let iso = ISO8601DateFormatter()
-        let isoFrac = ISO8601DateFormatter()
-        isoFrac.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        let fmt = DateFormatter()
-        func parseISO(_ raw: String?) -> Date? {
-            guard let raw, !raw.isEmpty, let d = iso.date(from: raw) ?? isoFrac.date(from: raw), d.timeIntervalSince1970 > 0 else { return nil }
-            return d
-        }
-        typealias Cell = (label: String, left: Double, reset: Date?)
-        func piece(_ c: Cell) -> String {
-            var s = "\(c.label) 剩余 \(Int((c.left * 100).rounded()))%"
-            if let d = c.reset {   // 每行都标重置时间（5h 窗口很快就重置，知道多久能用上比知道还剩多少更有用）
-                fmt.dateFormat = d.timeIntervalSinceNow < 86400 ? "HH:mm" : "M/d"
-                s += " · \(fmt.string(from: d)) 重置"
-            }
-            return s
-        }
-        var rows: [Cell] = []
         var bars: [[String: Any]] = []
         let sorted = groups.enumerated().sorted { a, b in
             let ta = (a.element["displayName"] as? String) ?? (a.element["name"] as? String) ?? ""
@@ -404,11 +394,13 @@ extension App {
             let ga = ta.contains("Gemini") ? 0 : 1, gb = tb.contains("Gemini") ? 0 : 1
             return ga != gb ? ga < gb : a.offset < b.offset
         }.map { $0.element }
+        let order = ["5h": 0, "daily": 1, "weekly": 2]
         for g in sorted {
             let title = (g["displayName"] as? String) ?? (g["name"] as? String) ?? ""
             // 只合并普通的两个池；「Gemini 4 Argon」这类独立额度池保留 Antigravity 给的名字，不然会和普通 Gemini 分不出来
             let isGemini = title.lowercased() == "gemini models", isGPT = !isGemini && (title.contains("Claude") || title.contains("GPT"))
             let name = isGemini ? "Gemini" : isGPT ? "Claude/GPT" : title
+            let pool = isGemini ? "Gemini" : isGPT ? "Claude/GPT" : title.replacingOccurrences(of: "^Gemini\\s+(\\d+\\s+)?", with: "", options: .regularExpression)
             let buckets = g["buckets"] as? [[String: Any]] ?? []
             var cands: [(win: String, window: String, left: Double, reset: Date?)] = []
             for b in buckets {
@@ -423,49 +415,32 @@ extension App {
                 let reset = parseISO((b["resetTime"] as? String) ?? (b["reset_time"] as? String))
                 cands.append((win, window, left, reset))
             }
-            // 每组在 text 里只留一行：
-            // 有 5h 窗口、且 5h 没满 → 显示 5h（和它的重置时间）；5h 满了 → 显示别的窗口里最紧的（一般是周额度）；
-            // 例外：最紧的窗口 ≤10% 时不管 5h 怎样都显示它，周额度快用完了不能被 5h 盖住。
-            // 一样紧的窗口取重置得更晚的（真正限制你什么时候能继续用的是它），不看接口给的顺序
-            let tightest = cands.reduce(nil as (win: String, window: String, left: Double, reset: Date?)?) { best, c in
-                guard let b = best else { return c }
-                return c.left < b.left || (c.left == b.left && (c.reset ?? .distantPast) > (b.reset ?? .distantPast)) ? c : b
-            }
-            guard let t = tightest else { continue }
-            let five = cands.first { $0.win == "5h" }
-            let pick = t.left > 0.1 && five != nil && five!.left < 1 ? five! : t
-            rows.append((cands.count > 1 ? "\(name) \(pick.window)" : name, pick.left, pick.reset))
-            // bars：每个窗口一项（不只是挑出来的那个），短窗口在前
-            let pool = isGemini ? "Gemini" : isGPT ? "Claude/GPT" : title.replacingOccurrences(of: "^Gemini\\s+(\\d+\\s+)?", with: "", options: .regularExpression)
-            let order = ["5h": 0, "daily": 1, "weekly": 2]
             for c in cands.sorted(by: { (order[$0.win] ?? 3) < (order[$1.win] ?? 3) }) {
                 var bar: [String: Any] = ["label": "\(pool) \(c.window)", "left": c.left, "group": pool]
+                if name != pool { bar["fullGroup"] = name }
                 if let d = c.reset { bar["reset"] = Int(d.timeIntervalSince1970) }
                 bars.append(bar)
             }
         }
-        guard !rows.isEmpty else { return nil }
-        return ["text": rows.map(piece).joined(separator: " ｜ "), "low": (rows.map { $0.left }.min() ?? 1) <= 0.1, "bars": bars]
+        guard !bars.isEmpty else { return nil }
+        return ["bars": bars]
     }
 
     /// 用户状态（GetUserStatus，旧版 Antigravity 的退路）：额度按「额度池」共享：Gemini 模型一个池，Claude 和 GPT 模型一个池（Antigravity 的「View Usage」也是这两组）。
-    /// 固定显示这两行，Gemini 在前。
-    /// 不写死「5 小时 / 每周」：24 小时内重置显示时刻，否则显示日期，免费版和会员都适用。
+    /// 同样只交出结构化 bars（无窗口后缀），Gemini 在前；文案排版由网页层完成
     static func antigravityQuota(_ obj: Any) -> [String: Any]? {
         guard let st = (obj as? [String: Any])?["userStatus"] as? [String: Any],
               let cfg = st["cascadeModelConfigData"] as? [String: Any],
               let models = cfg["clientModelConfigs"] as? [[String: Any]] else { return nil }
-        // 固定两行，和 Antigravity 自己「View Usage」的分组一样：Gemini 模型一行，Claude 和 GPT 模型一行。
-        // 数字相同也不合并（以前按「剩余 + 重置时间」合并，行数会变来变去，和 Antigravity 对不上）。和 Windows 版 AntigravityQuota.Parse 一致
+        // 固定两组，和 Antigravity 自己「View Usage」的分组一样：Gemini 模型一组，Claude 和 GPT 模型一组。
         var groups: [(name: String, left: Double, reset: Date?)] = []
-        let iso = ISO8601DateFormatter()
         for m in models {
             guard let qi = m["quotaInfo"] as? [String: Any] else { continue }
             // 不可用的模型不算：比如只给 Ultra 套餐的「Gemini 4 Argon」，别的账号里标着 disabled、额度信息是空的，
             // 以前被当成「剩 0%」排在第一行（2026-10-14 两位用户反馈）
             if m["disabled"] as? Bool == true || (qi["remainingFraction"] == nil && qi["resetTime"] == nil) { continue }
             let left = (qi["remainingFraction"] as? NSNumber)?.doubleValue ?? 0  // 用完时这个字段会被省略（但还有重置时间）
-            let reset = (qi["resetTime"] as? String).flatMap { iso.date(from: $0) }
+            let reset = parseISO(qi["resetTime"] as? String)
             let name = (m["label"] as? String ?? "").hasPrefix("Gemini") ? "Gemini" : "Claude/GPT"
             if let i = groups.firstIndex(where: { $0.name == name }) {
                 if left < groups[i].left { groups[i].left = left; groups[i].reset = reset ?? groups[i].reset }
@@ -475,18 +450,12 @@ extension App {
         }
         guard !groups.isEmpty else { return nil }
         groups.sort { ($0.name == "Gemini" ? 0 : 1) < ($1.name == "Gemini" ? 0 : 1) }
-        let minLeft = groups.map { $0.left }.min() ?? 1
-        let fmt = DateFormatter()
-        let parts = groups.enumerated().map { i, g -> String in
-            var piece = "\(g.name) 剩余 \(Int((g.left * 100).rounded()))%"
-            // 重置时间标在第一行（Gemini）上；别的那行快用完了也标
-            if i == 0 || g.left <= 0.1, let d = g.reset {
-                fmt.dateFormat = d.timeIntervalSinceNow < 86400 ? "HH:mm" : "M/d"
-                piece += " · \(fmt.string(from: d)) 重置"
-            }
-            return piece
+        let bars: [[String: Any]] = groups.map { g in
+            var bar: [String: Any] = ["label": g.name, "left": g.left, "group": g.name]
+            if let d = g.reset { bar["reset"] = Int(d.timeIntervalSince1970) }
+            return bar
         }
-        return ["text": parts.joined(separator: " ｜ "), "low": minLeft <= 0.1]
+        return ["bars": bars]
     }
 
 }

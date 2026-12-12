@@ -50,7 +50,11 @@
   // 例外：最紧的 ≤10% 时不管 5小时怎样都用它；一样紧的取重置更晚的
   function pickBar(list, group) {
     let tight = null
-    for (const b of list) if (!tight || b.left < tight.left || (b.left === tight.left && (b.reset || 0) > (tight.reset || 0))) tight = b
+    for (const b of list) {
+      const br = b.reset || 0, tr = tight ? (tight.reset || 0) : 0
+      if (!tight || b.left < tight.left
+          || (b.left === tight.left && (br > tr || (br === tr && windowOf(tight, group) === '5小时' && windowOf(b, group) !== '5小时')))) tight = b
+    }
     const five = list.find(b => windowOf(b, group) === '5小时')
     return tight.left > 0.1 && five && five.left < 1 ? five : tight
   }
@@ -87,13 +91,14 @@
     // 其余按 id 字母序：不能指望 all 自带顺序——macOS 上角色清单是 Swift 字典序列化出来的，每次启动的顺序都不一样
     for (const id of [own, ...all.filter(i => i !== own).sort()]) {
       const q = quota[id]
-      if (!q || !q.text) continue
+      if (!q) continue
       // 来源给了分池的结构化额度 bars（[{ label, left, reset?, group }]，目前是 Antigravity）：不拆 text，从 bars 排版。
-      // 不分池的 bars（GPT、Claude）只给额度条样式的单家显示用；合并显示照旧拆 text，过期算满、「几点的数据」、只给最紧的那格写时间都在 text 里排好了
+      // 不分池的 bars（GPT、Claude）由前端自己生成 text，过期算满、「几点的数据」、只给最紧的那格写时间都在 text 里排好了
       if (Array.isArray(q.bars) && q.bars.some(b => b.group)) {
         for (const r of barRows(q.bars, nameOf(id), fold)) out.push({ id, name: r.name, cells: r.cells.map(seg => compact(seg, !!q.low)) })
         continue
       }
+      if (!q.text) continue
       const cells = String(q.textAlt ?? q.text).split(/\s*｜\s*/).filter(Boolean).map(seg => compact(seg, !!q.low))
       if (cells.length) out.push({ id, name: nameOf(id), cells })
     }

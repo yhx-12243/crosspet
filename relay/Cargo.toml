@@ -2,7 +2,7 @@ cargo-features = ["unstable-editions"]
 
 [package]
 name = "crosspet-relay"
-version = "1.4.3+3"
+version = "1.4.3+4"
 edition = "future"
 
 [dependencies]
@@ -24,7 +24,7 @@ serde_json = { version = "1.0.157", features = ["float_roundtrip"] }
 serde_path_to_error = "0.1.20"
 smallvec = { version = "1.16.6", features = ["const_new", "may_dangle", "serde", "specialization", "union"] }
 soft-canonicalize = { version = "0.5.6", default-features = false }
-tokio = { version = "1.54.1", features = ["io-util", "fs", "macros", "parking_lot", "process", "rt-multi-thread", "tracing"] }
+tokio = { version = "1.54.2", features = ["io-util", "fs", "macros", "parking_lot", "process", "rt-multi-thread", "tracing"] }
 tower-service = "0.3.3"
 tracing = { version = "0.1.44", features = ["log", "release_max_level_info"] }
 

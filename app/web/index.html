@@ -2413,14 +2413,16 @@ function celebrate(id, ev) {
   revertTimer = characterTimeout(() => { setPose(restPose()); say('') }, 6500)
 }
 
-// GPT 额度：外壳交来问 Codex 服务得到的原始额度（见 codex-quota.js），排好版再走 setQuota
-function setCodexQuota(p) { setQuota('gpt', p ? CodexQuota.view(p, Date.now() / 1000) : null) }
-// Gemini（Antigravity）额度按设置「显示哪些」挑（agy-quota.js）：week 只看 Gemini 的 5 小时和本周（默认，和 GPT / Claude 一样排）/ cg 外壳挑的两组。
+// GPT 额度：外壳交来问 Codex 服务得到的原始额度（见 codex-quota.js），这里排好版直接显示
+function setCodexQuota(p) { showQuota('gpt', p ? CodexQuota.view(p, Date.now() / 1000) : null) }
+// Gemini（Antigravity）额度：外壳只交结构化 bars，这里按设置「显示哪些」排版（agy-quota.js）：
+// week 只看 Gemini 的 5 小时和本周（默认，和 GPT / Claude 一样排）/ cg 按组各挑一行。
 // 留着外壳交来的原始那份，换模式时拿它重算
 let agyQuotaMode = 'week', agyRaw = null
 function setAgyQuotaMode(m) { agyQuotaMode = m === 'cg' ? 'cg' : 'week'; showQuota('gemini', AgyQuota.view(agyRaw, agyQuotaMode, Date.now() / 1000)) }
 function setQuota(id, q) {
   if (id === 'gemini') { agyRaw = q; q = AgyQuota.view(q, agyQuotaMode, Date.now() / 1000) }
+  else if (q && Array.isArray(q.bars)) q = q.bars.length ? { ...q, ...AgyQuota.formatWindows(q.bars, Date.now() / 1000) } : null
   showQuota(id, q)
 }
 function showQuota(id, q) {
