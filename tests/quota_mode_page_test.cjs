@@ -75,6 +75,14 @@ const cases = [
     assert(l.length === 2 && /^5小时 剩余 8% · \d\d:\d\d 重置$/.test(l[0]) && l[1] === '本周 剩余 60%', `claude text: ${JSON.stringify(l)}`)
     assert(e.run(`$('quota').classList.contains('low')`) === true, 'claude low')
   }],
+  ['deepseek_lines_array_renders_multi_currency', async () => {
+    const e = await fresh()
+    e.run(`setCharacter('claude'); setQuotaStyle('text')`)
+    await e.advance(1000)
+    e.run(`setQuota('claude', { lines: ['余额 ¥10.00', '$4.97'], low: false })`)
+    const l = lines(e)
+    assert(JSON.stringify(l) === JSON.stringify(['余额 ¥10.00', '$4.97']), `lines: ${JSON.stringify(l)}`)
+  }],
 ]
 
 ;(async () => {

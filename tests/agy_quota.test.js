@@ -20,13 +20,16 @@ test('week_keeps_gemini_windows_like_gpt', () => {
   const v = view(sample(), 'week', now)
   assert.deepEqual(v.bars.map(b => b.label), ['5小时', '本周'])
   assert.deepEqual(v.bars.map(b => b.left), [0.89, 0.95])
-  assert.equal(v.text, `5小时 剩余 89% · ${hm(now + 3600)} 重置 ｜ 本周 剩余 95%`)
+  assert.deepEqual(v.items, [{ label: '5小时', pct: 89, time: hm(now + 3600) }, { label: '本周', pct: 95 }])
   assert.equal(v.low, false)
 })
 test('cg_formats_groups_from_bars_without_shell_text', () => {
   const q = sample({ cgWeek: { reset: now + 4 * 86400 } })
   const v = view(q, 'cg', now)
-  assert.equal(v.text, `Gemini 5小时 剩余 89% · ${hm(now + 3600)} 重置 ｜ Claude/GPT 本周 剩余 100% · ${md(now + 4 * 86400)} 重置`)
+  assert.deepEqual(v.items, [
+    { label: 'Gemini 5小时', pct: 89, time: hm(now + 3600) },
+    { label: 'Claude/GPT 本周', pct: 100, time: md(now + 4 * 86400) },
+  ])
   assert.equal(v.low, false)
   assert.equal(v.bars, q.bars)
 })
@@ -41,15 +44,16 @@ test('cg_multi_pool_preserves_fullGroup_and_picks_tightest', () => {
     ],
   }
   const v = view(q, 'cg', now)
-  assert.equal(
-    v.text,
-    `Gemini 本周 剩余 99% · ${md(now + 3 * 86400)} 重置 ｜ Gemini 4 Argon 剩余 46% · ${md(now + 4 * 86400)} 重置 ｜ Claude/GPT 本周 剩余 100% · ${md(now + 5 * 86400)} 重置`
-  )
+  assert.deepEqual(v.items, [
+    { label: 'Gemini 本周', pct: 99, time: md(now + 3 * 86400) },
+    { label: 'Gemini 4 Argon', pct: 46, time: md(now + 4 * 86400) },
+    { label: 'Claude/GPT 本周', pct: 100, time: md(now + 5 * 86400) },
+  ])
   assert.equal(v.low, false)
 })
 test('cg_weekly_low_not_hidden_by_5h', () => {
   const v = view(sample({ week: { left: 0.05 } }), 'cg', now)
-  assert.equal(v.text, `Gemini 本周 剩余 5% · ${md(now + 3 * 86400)} 重置 ｜ Claude/GPT 本周 剩余 100%`)
+  assert.deepEqual(v.items, [{ label: 'Gemini 本周', pct: 5, time: md(now + 3 * 86400) }, { label: 'Claude/GPT 本周', pct: 100 }])
   assert.equal(v.low, true)
 })
 test('legacy_bars_without_windows_show_all_groups_in_both_modes', () => {
@@ -59,35 +63,35 @@ test('legacy_bars_without_windows_show_all_groups_in_both_modes', () => {
       { label: 'Claude/GPT', left: 0.99, reset: now + 3600, group: 'Claude/GPT' },
     ],
   }
-  const expected = `Gemini 剩余 52% · ${hm(now + 3600)} 重置 ｜ Claude/GPT 剩余 99% · ${hm(now + 3600)} 重置`
-  assert.equal(view(q, 'week', now).text, expected)
-  assert.equal(view(q, 'cg', now).text, expected)
+  const expected = [{ label: 'Gemini', pct: 52, time: hm(now + 3600) }, { label: 'Claude/GPT', pct: 99, time: hm(now + 3600) }]
+  assert.deepEqual(view(q, 'week', now).items, expected)
+  assert.deepEqual(view(q, 'cg', now).items, expected)
 })
 test('unknown_mode_is_week', () => assert.deepEqual(view(sample(), 'x', now), view(sample(), 'week', now)))
 test('no_bars_returns_null_and_no_gemini_group_formats_from_bars', () => {
   assert.equal(view({ text: 'Gemini 剩余 50%', low: false }, 'week', now), null)
   assert.equal(view({ text: 'Gemini 剩余 50%', bars: [] }, 'cg', now), null)
   const b = { bars: [{ label: 'Claude/GPT 本周', left: 0.03, group: 'Claude/GPT' }] }
-  assert.deepEqual(view(b, 'week', now), { text: 'Claude/GPT 剩余 3%', low: true, bars: b.bars })
+  assert.deepEqual(view(b, 'week', now), { items: [{ label: 'Claude/GPT', pct: 3 }], low: true, bars: b.bars })
 })
 test('null_passes_through', () => assert.equal(view(null, 'week', now), null))
 test('weekly_tightest_gets_reset_mark_and_low', () => {
   const v = view(sample({ week: { left: 0.08 } }), 'week', now)
-  assert.equal(v.text, `5小时 剩余 89% ｜ 本周 剩余 8% · ${md(now + 3 * 86400)} 重置`)
+  assert.deepEqual(v.items, [{ label: '5小时', pct: 89 }, { label: '本周', pct: 8, time: md(now + 3 * 86400) }])
   assert.equal(v.low, true)
 })
 test('past_reset_window_counts_full', () => {
   const v = view(sample({ five: { left: 0.02, reset: now - 10 } }), 'week', now)
-  assert.equal(v.text, `5小时 剩余 100% ｜ 本周 剩余 95% · ${md(now + 3 * 86400)} 重置`)
+  assert.deepEqual(v.items, [{ label: '5小时', pct: 100 }, { label: '本周', pct: 95, time: md(now + 3 * 86400) }])
   assert.equal(v.low, false)
   const cg = view(sample({ five: { left: 0.02, reset: now - 10 } }), 'cg', now)
-  assert.equal(cg.text, `Gemini 本周 剩余 95% · ${md(now + 3 * 86400)} 重置 ｜ Claude/GPT 本周 剩余 100%`)
+  assert.deepEqual(cg.items, [{ label: 'Gemini 本周', pct: 95, time: md(now + 3 * 86400) }, { label: 'Claude/GPT 本周', pct: 100 }])
   assert.equal(cg.low, false)
 })
 test('single_window', () => {
   const v = view({ bars: [{ label: 'Gemini 本周', left: 0.4, group: 'Gemini' }] }, 'week', now)
   assert.deepEqual(v.bars, [{ label: '本周', left: 0.4 }])
-  assert.equal(v.text, '本周 剩余 40%')
+  assert.deepEqual(v.items, [{ label: '本周', pct: 40 }])
 })
 
 // Antigravity 关了：外壳接着交最后一次问到的数，带 source: 'stale' 和 at（几点问到的），和 GPT 一样标「HH:mm 的数据」
@@ -96,15 +100,19 @@ test('stale_marks_time_like_gpt', () => {
   const q = { ...sample(), source: 'stale', at }
   const w = view(q, 'week', now)
   assert.equal(w.note, `${hm(at)} 的数据`)
-  assert.ok(w.text.endsWith(` · ${hm(at)} 的数据`), w.text)
+  assert.equal(w.items.at(-1).tail, `· ${hm(at)} 的数据`)
+  assert.equal(w.items.at(-1).tailAlt, `(${hm(at)})`)
   const c = view(q, 'cg', now)
   assert.equal(c.note, `${hm(at)} 的数据`)
-  assert.equal(c.text, `Gemini 5小时 剩余 89% · ${hm(now + 3600)} 重置 ｜ Claude/GPT 本周 剩余 100% · ${hm(at)} 的数据`)
+  assert.deepEqual(c.items, [
+    { label: 'Gemini 5小时', pct: 89, time: hm(now + 3600) },
+    { label: 'Claude/GPT 本周', pct: 100, tail: `· ${hm(at)} 的数据`, tailAlt: `(${hm(at)})` },
+  ])
   assert.equal(c.bars, q.bars)
 })
 test('stale_past_reset_counts_full', () => {
   const v = view({ ...sample({ five: { left: 0.05, reset: now - 60 } }), source: 'stale', at: now - 7200 }, 'week', now)
-  assert.ok(v.text.startsWith('5小时 剩余 100%'), v.text)
+  assert.deepEqual(v.items[0], { label: '5小时', pct: 100 })
   assert.equal(v.low, false)
 })
 test('live_has_no_note', () => assert.equal(view(sample(), 'week', now).note, undefined))

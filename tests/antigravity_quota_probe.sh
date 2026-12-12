@@ -6,7 +6,7 @@ cd "$(dirname "$0")/.."
 BIN=build/CrossPet.app/Contents/MacOS/CrossPet
 F=tests/fixtures/antigravity
 fail=0
-check() {   # 名字 样本 期望（Python 表达式，raw 是后端结构化结果，q 是网页 agy-quota.js 排版后的结果）
+check() {   # 名字 样本 期望（Python 表达式，raw 是后端结构化结果，q 是网页 agy-quota.js 排版后的结构化结果）
   out=$(perl -e 'alarm 5; exec @ARGV' "$BIN" --agy-quota-probe "$F/$2.json" 2>/dev/null || echo '"（没有输出）"')
   rendered=$(node -e 'const { view } = require("./app/web/agy-quota.js"); const raw = JSON.parse(process.argv[1]); console.log(JSON.stringify(raw && raw.bars ? view(raw, "cg", 1790000000) : raw))' "$out" 2>/dev/null || echo 'null')
   python3 - "$1" "$3" "$out" "$rendered" <<'PY' || fail=1
@@ -29,29 +29,29 @@ PY
 }
 # 2026-10-14 实测：非 Ultra 账号里「Gemini 4 Argon」标着不可用、额度信息是空的，以前被当成「剩 0%」排在第一行
 # 固定两行，和 Antigravity 自己「View Usage」的分组一样：Gemini 一行、Claude/GPT 一行，数字相同也不合并
-check "不可用的模型不算进额度" ultra-only-model 'q["text"].split(" ｜ ")[0].startswith("Gemini 剩余 100%") and q["text"].split(" ｜ ")[1].startswith("Claude/GPT 剩余 100%") and q["low"] is False'
-check "真用完了还是 0%" gemini-used-up 'q["text"].startswith("Gemini 剩余 0%") and "重置" in q["text"].split(" ｜ ")[0] and q["text"].split(" ｜ ")[1].startswith("Claude/GPT 剩余 100%") and q["low"] is True'
-check "两个池 + 不可用模型" two-pools-with-unavailable 'q["text"].startswith("Gemini 剩余 52%") and q["text"].split(" ｜ ")[1].startswith("Claude/GPT 剩余 99%") and " 0%" not in q["text"] and q["low"] is False'
+check "不可用的模型不算进额度" ultra-only-model 'q["items"][0]["label"] == "Gemini" and q["items"][0]["pct"] == 100 and q["items"][1]["label"] == "Claude/GPT" and q["items"][1]["pct"] == 100 and q["low"] is False'
+check "真用完了还是 0%" gemini-used-up 'q["items"][0]["label"] == "Gemini" and q["items"][0]["pct"] == 0 and "time" in q["items"][0] and q["items"][1]["label"] == "Claude/GPT" and q["items"][1]["pct"] == 100 and q["low"] is True'
+check "两个池 + 不可用模型" two-pools-with-unavailable 'q["items"][0]["label"] == "Gemini" and q["items"][0]["pct"] == 52 and q["items"][1]["label"] == "Claude/GPT" and q["items"][1]["pct"] == 99 and all(it["pct"] != 0 for it in q["items"]) and q["low"] is False'
 # 主要来源：额度汇总（RetrieveUserQuotaSummary，和 Antigravity 的「View Usage」同一份数据，刚对话完就更新）
-check "汇总：两组各一行，98% 是新数据" summary-live 'q["text"].split(" ｜ ")[0].startswith("Gemini 剩余 100%") and "重置" in q["text"].split(" ｜ ")[0] and q["text"].split(" ｜ ")[1].startswith("Claude/GPT 剩余 98% · ") and q["text"].split(" ｜ ")[1].endswith(" 重置") and q["low"] is False'
-check "汇总：用完时比例被省略，算 0%" summary-gemini-used-up 'q["text"].startswith("Gemini 剩余 0%") and q["low"] is True'
-check "汇总：一组有两个窗口，只留剩余最少的那个" summary-two-windows 'q["text"].split(" ｜ ")[0].startswith("Gemini 今日 剩余 40%") and q["text"].split(" ｜ ")[1].startswith("Claude/GPT 剩余 98% · ") and "本周" not in q["text"]'
-check "汇总：独立额度池（Gemini 4 Argon）保留名字，每组一行" summary-multi-pool 'q["text"].split(" ｜ ")[0].startswith("Gemini 本周 剩余 99%") and q["text"].split(" ｜ ")[1].startswith("Gemini 4 Argon 剩余 46% · ") and q["text"].split(" ｜ ")[2].startswith("Claude/GPT") and len(q["text"].split(" ｜ ")) == 3 and "Five Hour" not in q["text"]'
-check "汇总：5h 最紧时显示成「5小时」" summary-5h-tightest 'q["text"].split(" ｜ ")[0].startswith("Gemini 5小时 剩余 30%") and q["text"].split(" ｜ ")[1].startswith("Claude/GPT 剩余 100% · ") and "本周" not in q["text"]'
-check "汇总：两个窗口一样紧（50%），不管接口顺序都显示 5小时 和它的重置时间" summary-tie-5h-first 'q["text"].split(" ｜ ")[0].startswith("Gemini 5小时 剩余 50% · ") and q["text"].split(" ｜ ")[0].endswith(" 重置")'
-check "汇总：同上，周额度排在前面结果一样" summary-tie-weekly-first 'q["text"].split(" ｜ ")[0].startswith("Gemini 5小时 剩余 50% · ")'
-check "汇总：5h 满了显示周额度和重置时间" summary-multi-pool 'q["text"].split(" ｜ ")[0].startswith("Gemini 本周 剩余 99% · ") and q["text"].split(" ｜ ")[2].startswith("Claude/GPT 本周 剩余 100% · ")'
-check "汇总：周额度 ≤10% 时不被 5h 盖住" summary-weekly-low 'q["text"].split(" ｜ ")[0].startswith("Gemini 本周 剩余 5% · ") and q["low"] is True'
-check "汇总：每一行都带重置时间" summary-all-50 'all(seg.endswith(" 重置") for seg in q["text"].split(" ｜ ")) and len(q["text"].split(" ｜ ")) == 3'
+check "汇总：两组各一行，98% 是新数据" summary-live 'q["items"][0]["label"] == "Gemini" and q["items"][0]["pct"] == 100 and "time" in q["items"][0] and q["items"][1]["label"] == "Claude/GPT" and q["items"][1]["pct"] == 98 and "time" in q["items"][1] and q["low"] is False'
+check "汇总：用完时比例被省略，算 0%" summary-gemini-used-up 'q["items"][0]["label"] == "Gemini" and q["items"][0]["pct"] == 0 and q["low"] is True'
+check "汇总：一组有两个窗口，只留剩余最少的那个" summary-two-windows 'q["items"][0]["label"] == "Gemini 今日" and q["items"][0]["pct"] == 40 and q["items"][1]["label"] == "Claude/GPT" and q["items"][1]["pct"] == 98 and all("本周" not in it["label"] for it in q["items"])'
+check "汇总：独立额度池（Gemini 4 Argon）保留名字，每组一行" summary-multi-pool 'len(q["items"]) == 3 and q["items"][0]["label"] == "Gemini 本周" and q["items"][0]["pct"] == 99 and q["items"][1]["label"] == "Gemini 4 Argon" and q["items"][1]["pct"] == 46 and "time" in q["items"][1] and q["items"][2]["label"].startswith("Claude/GPT") and all("Five Hour" not in it["label"] for it in q["items"])'
+check "汇总：5h 最紧时显示成「5小时」" summary-5h-tightest 'q["items"][0]["label"] == "Gemini 5小时" and q["items"][0]["pct"] == 30 and q["items"][1]["label"] == "Claude/GPT" and q["items"][1]["pct"] == 100 and all("本周" not in it["label"] for it in q["items"])'
+check "汇总：两个窗口一样紧（50%），不管接口顺序都显示 5小时 和它的重置时间" summary-tie-5h-first 'q["items"][0]["label"] == "Gemini 5小时" and q["items"][0]["pct"] == 50 and "time" in q["items"][0]'
+check "汇总：同上，周额度排在前面结果一样" summary-tie-weekly-first 'q["items"][0]["label"] == "Gemini 5小时" and q["items"][0]["pct"] == 50'
+check "汇总：5h 满了显示周额度和重置时间" summary-multi-pool 'q["items"][0]["label"] == "Gemini 本周" and q["items"][0]["pct"] == 99 and "time" in q["items"][0] and q["items"][2]["label"] == "Claude/GPT 本周" and q["items"][2]["pct"] == 100 and "time" in q["items"][2]'
+check "汇总：周额度 ≤10% 时不被 5h 盖住" summary-weekly-low 'q["items"][0]["label"] == "Gemini 本周" and q["items"][0]["pct"] == 5 and "time" in q["items"][0] and q["low"] is True'
+check "汇总：每一行都带重置时间" summary-all-50 'len(q["items"]) == 3 and all("time" in it for it in q["items"])'
 # 2026-11-24 实测：Gemini 4 Argon 并进了「Gemini Models」，不再单独一组：回到两行，bars 里没有 Argon
-check "汇总：Argon 并进 Gemini 后两组两行" summary-argon-merged 'len(q["text"].split(" ｜ ")) == 2 and q["text"].split(" ｜ ")[0].startswith("Gemini 5小时 剩余 96%") and q["text"].split(" ｜ ")[1].startswith("Claude/GPT 本周 剩余 100%") and "Argon" not in q["text"] and [b["group"] for b in q["bars"]] == ["Gemini", "Gemini", "Claude/GPT", "Claude/GPT"] and q["low"] is False'
+check "汇总：Argon 并进 Gemini 后两组两行" summary-argon-merged 'len(q["items"]) == 2 and q["items"][0]["label"] == "Gemini 5小时" and q["items"][0]["pct"] == 96 and q["items"][1]["label"] == "Claude/GPT 本周" and q["items"][1]["pct"] == 100 and all("Argon" not in it["label"] for it in q["items"]) and [b["group"] for b in q["bars"]] == ["Gemini", "Gemini", "Claude/GPT", "Claude/GPT"] and q["low"] is False'
 # 合并显示用的结构化额度条 bars：每个窗口一项 {label, left, reset?, group}，同一个池的窗口挨着排（短窗口在前）；排版（Gemini + Arg 一行、Agy C/G 另起一行）在网页层
 check "bars：每个窗口一项，label = 池名 + 窗口名，同一个池挨着排" summary-multi-pool '[b["label"] for b in q["bars"]] == ["Gemini 5小时", "Gemini 本周", "Argon 本周", "Claude/GPT 5小时", "Claude/GPT 本周"] and [b["group"] for b in q["bars"]] == ["Gemini", "Gemini", "Argon", "Claude/GPT", "Claude/GPT"] and [b["left"] for b in q["bars"]] == [1, 0.99, 0.46, 1, 1] and all(isinstance(b["reset"], int) and b["reset"] > 1.7e9 for b in q["bars"])'
 check "bars：窗口名按接口的窗口 id（今日 / 本周），没有 Argon 时只有两个池" summary-two-windows '[b["label"] for b in q["bars"]] == ["Gemini 今日", "Gemini 本周", "Claude/GPT 本周"]'
 check "bars：全部用完（比例被省略）= left 0，每项都带 reset" summary-all-used-up 'len(q["bars"]) == 5 and all(b["left"] == 0 and "reset" in b for b in q["bars"])'
 check "bars：没有重置时间就不写 reset 字段" summary-no-reset 'q["bars"] == [{"label": "Gemini 本周", "left": 0.7, "group": "Gemini"}]'
 check "汇总是空的：不显示（程序会退回查用户状态）" summary-empty 'q == {}'
-check "CLI usage JSON：command.data.groups 解析并忽略 1970 重置时间" cli-usage 'q["text"].startswith("Gemini 5小时 剩余 70%") and "Claude/GPT 本周 剩余 50%" in q["text"] and "reset" not in [b for b in q["bars"] if b["label"] == "Claude/GPT 5小时"][0]'
+check "CLI usage JSON：command.data.groups 解析并忽略 1970 重置时间" cli-usage 'q["items"][0]["label"] == "Gemini 5小时" and q["items"][0]["pct"] == 70 and q["items"][1]["label"] == "Claude/GPT 本周" and q["items"][1]["pct"] == 50 and "reset" not in [b for b in q["bars"] if b["label"] == "Claude/GPT 5小时"][0]'
 # 令牌在哪：Antigravity 2.34 起不写在启动参数里了，写在 ~/.gemini/antigravity/daemon/hub_<端口>.json（2026-11 实测 2.34.0）
 D=$(mktemp -d); trap 'rm -rf "$D"' EXIT
 hub() {   # 名字 期望（q 是结果），目录 $D 由调用前准备好
@@ -104,8 +104,8 @@ print(("PASS" if ok else "FAIL"), name, "" if ok else f"raw={out} rendered={rend
 sys.exit(0 if ok else 1)
 PY
 }
-cli "agy CLI：正常查询" ok 5 'q["text"].startswith("Gemini 5小时 剩余 70%") and q["low"] is False'
-cli "agy CLI：夹杂前置日志行也能提取 JSON" noisy 5 'q["text"].startswith("Gemini 5小时 剩余 70%")'
+cli "agy CLI：正常查询" ok 5 'q["items"][0]["label"] == "Gemini 5小时" and q["items"][0]["pct"] == 70 and q["low"] is False'
+cli "agy CLI：夹杂前置日志行也能提取 JSON" noisy 5 'q["items"][0]["label"] == "Gemini 5小时" and q["items"][0]["pct"] == 70'
 cli "agy CLI：未登录返回错误信息" auth 5 '"error" in q and "not logged" in q["error"]'
 cli "agy CLI：stderr 错误回退提示" stderr 5 '"error" in q and "connection refused" in q["error"]'
 cli "agy CLI：超时及时终止" hang 0.2 '"error" in q and "超时" in q["error"]'

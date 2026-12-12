@@ -38,19 +38,19 @@
     const live = windows.filter(w => !w.reset || w.reset > nowSec)
     const maxUsed = live.length ? Math.max(...live.map(w => w.used)) : 0
     let marked = false
-    const parts = windows.map(w => {
-      if (w.reset > 0 && w.reset <= nowSec) return `${w.label} 剩余 100%`
-      let s = `${w.label} 剩余 ${Math.max(0, 100 - Math.round(w.used))}%`
-      if (!marked && w.used === maxUsed && w.reset > 0) { marked = true; s += ` · ${when(w.reset, nowSec)} 重置` }
-      return s
+    const items = windows.map(w => {
+      if (w.reset > 0 && w.reset <= nowSec) return { label: w.label, pct: 100 }
+      const item = { label: w.label, pct: Math.max(0, 100 - Math.round(w.used)) }
+      if (!marked && w.used === maxUsed && w.reset > 0) { marked = true; item.time = when(w.reset, nowSec) }
+      return item
     })
-    let text = parts.join(' ｜ '), note
-    if (p.source === 'stale' && typeof p.at === 'number') { const d = new Date(p.at * 1000); note = `${pad(d.getHours())}:${pad(d.getMinutes())} 的数据`; text += ` · ${note}` }
+    let note
+    if (p.source === 'stale' && typeof p.at === 'number') { const d = new Date(p.at * 1000); note = `${pad(d.getHours())}:${pad(d.getMinutes())} 的数据`; items[items.length - 1].tail = `· ${note}`; }
     // 额度条样式（quota-bars.js）用的结构化数据：剩余比例和重置时刻；过了重置时间的由那边当成满的。
     // 剩余比例和文字一样先取整，卡在颜色档位边上时百分比和颜色才对得上
     const bars = windows.map(w => ({ label: w.label, left: Math.max(0, 100 - Math.round(w.used)) / 100, ...(w.reset > 0 ? { reset: w.reset } : {}) }))
     const resets = resetsOf(p.rateLimits.resetCredits, nowSec)
-    return { text, low: maxUsed >= 90, windows, bars, ...(note ? { note } : {}), ...(resets ? { resets } : {}), source: p.source || 'live' }
+    return { items, low: maxUsed >= 90, windows, bars, ...(note ? { note } : {}), ...(resets ? { resets } : {}), source: p.source || 'live' }
   }
   // 额度栏最后那行「GPT 可重置 1 次 · 1/9 前」：rows = [{ name, resets }]，没有可用的不显示
   function resetsLines(rows, nowSec) {

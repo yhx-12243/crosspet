@@ -259,7 +259,7 @@ export function apply(ctx, config = {}) {
   let lastQuota = null;
   function publishQuota() {
     // hidden：查没查到都写成空时，看得出是这条规矩藏的（#55：以前分不清是没查到还是故意不显示）
-    if (provider && !OFFICIAL.has(provider)) return writeJson(`${ID}-quota.json`, { text: "", low: false, hidden: "provider", provider }).catch(() => {});
+    if (provider && !OFFICIAL.has(provider)) return writeJson(`${ID}-quota.json`, { lines: [], low: false, hidden: "provider", provider }).catch(() => {});
     if (lastQuota) return writeJson(`${ID}-quota.json`, lastQuota).catch(() => {});
     return Promise.resolve();
   }
@@ -320,7 +320,7 @@ export function apply(ctx, config = {}) {
       if (byKey === "ok" || byAccount === "ok") return;
       if (byKey === "no-key" && ["no-account", "not-signed-in"].includes(byAccount)) {
         // 两样都没有：名牌上说清楚怎么办，别一声不吭
-        await setQuota({ text: "余额：请在 Harness 登录账号或填 API Key", low: false });
+        await setQuota({ lines: ["余额：请在 Harness 登录账号或填 API Key"], low: false });
         return;
       }
       ctx.logger?.warn?.(`crosspet: 查余额失败（API Key：${byKey}，账号：${byAccount}）`);

@@ -29,12 +29,12 @@ export function summarize(entries, { available = true, low = DEFAULT_LOW } = {})
   for (const c of currencies) balances[c] = round2(totals[c]);
   // 显示：余额为 0 的币种不占地方（比如只充过美元的人，接口也可能带一项 ¥0.00）；全是 0 就显示主币种
   const shown = currencies.filter((c) => balances[c] > 0);
-  const text = "余额 " + (shown.length ? shown : currencies.slice(0, 1)).map((c) => fmt(c, balances[c])).join("｜");
+  const lines = (shown.length ? shown : currencies.slice(0, 1)).map((c, i) => (i === 0 ? "余额 " : "") + fmt(c, balances[c]));
   const primary = currencies[0];
   return {
-    text,
-    balance: balances[primary],  // 老版本桌宠只认这一个数：人民币优先，和以前一样
-    balances,                    // 新版本桌宠按币种分别比，判断是不是充值
+    lines,
+    balance: balances[primary],  // 人民币优先，方便单币种比对
+    balances,                    // 按币种分别比，判断是不是充值
     // 所有币种都低于各自的门槛才算低：有一种还够用，她就不该喊饿
     low: !available || currencies.every((c) => balances[c] < (low[c] ?? low.CNY ?? DEFAULT_LOW.CNY)),
   };

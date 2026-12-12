@@ -24,17 +24,17 @@ async function quotaWith(provider, config = {}) {
 
 test('官方服务商：照常显示余额，余额低就喊饿', async () => {
   const q = await quotaWith('deepseek-account')
-  assert.match(q.text, /3\.00/)
+  assert.match(q.lines[0], /3\.00/)
   assert.equal(q.low, true)
 })
 
 test('别家的服务商（自定义网关）：不显示，文件里写明是按服务商藏的', async () => {
-  assert.deepEqual(await quotaWith('magpie'), { text: '', low: false, hidden: 'provider', provider: 'magpie' })
+  assert.deepEqual(await quotaWith('magpie'), { lines: [], low: false, hidden: 'provider', provider: 'magpie' })
 })
 
 test('officialProviders 里写了的网关：当官方的显示', async () => {
   const q = await quotaWith('magpie', { officialProviders: ['magpie', 'magpie-responses'] })
-  assert.match(q.text, /3\.00/)
+  assert.match(q.lines[0], /3\.00/)
   assert.equal(q.low, true)
   assert.equal(q.hidden, undefined)
 })

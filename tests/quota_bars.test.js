@@ -42,15 +42,14 @@ test('剩余 10% 算快用完（红），过了重置时间算满、不写时间
     { kind: 'bar', label: '5小时', pct: 100, level: 'ok', when: null })
 })
 
-test('保留 q.note；没有 bars（只有文字 / 余额）时返回 null，退回文字样式', () => {
+test('保留 q.note；没有 bars（只有余额数组）时返回 null，退回文字样式', () => {
   assert.equal(B.of({ bars: [{ label: '本周', left: 0.4 }], note: '15:20 的数据' }, now).note, '15:20 的数据')
-  assert.equal(B.of({ text: '5小时 剩余 91% ｜ 本周 剩余 8% · 10/26 重置', low: true }, now), null)
-  assert.equal(B.of({ text: '余额 ¥4.96', low: true }, now), null)
+  assert.equal(B.of({ lines: ['余额 ¥4.96'], low: true }, now), null)
 })
 
 test('没有额度 → null', () => {
   assert.equal(B.of(null, now), null)
-  assert.equal(B.of({ text: '' }, now), null)
+  assert.equal(B.of({ lines: [] }, now), null)
   assert.equal(B.of({ bars: [] }, now), null)
 })
 

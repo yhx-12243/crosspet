@@ -856,8 +856,11 @@ function renderQuota() {
     const k = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--k')) || 1
     if ($('foot').offsetHeight <= 62 * Math.max(1, k) + 0.5) return
   }
-  // 多个额度窗口 / 额度池用「｜」隔开，每个占一行，不在半中间折行
-  el.replaceChildren(...(q?.text || '').split(/\s*｜\s*/).filter(Boolean).map(t => {
+  // 结构化额度项（items）在这里统一拼成显示文字（全项目唯一一处「剩余」/「重置」）；纯文本来源（如余额）直接交 lines 数组
+  const lines = Array.isArray(q?.items)
+    ? q.items.map(it => `${it.label} 剩余 ${it.pct}%` + (it.time ? ` · ${it.time} 重置` : '') + (it.tail ? ` ${it.tail}` : ''))
+    : Array.isArray(q?.lines) ? q.lines.filter(Boolean) : []
+  el.replaceChildren(...lines.map(t => {
     const line = document.createElement('div'); line.textContent = t; return line
   }))
   el.className = q?.low ? 'low' : ''
@@ -2390,10 +2393,9 @@ function quotaEvent(id, q) {
       m[id] = { ...(m[id] || prev), balances: q.balances, balance: q.balance }
       return
     }
-    const bal = typeof q.balance === 'number' ? q.balance : parseFloat(((q.text || '').match(/[¥$]\s*([\d.]+)/) || [])[1])
-    if (!isNaN(bal)) {
-      if (typeof prev.balance === 'number' && bal - prev.balance >= 0.5) ev = 'feast'
-      m[id] = { ...(m[id] || prev), balance: bal }
+    if (Number.isFinite(q.balance)) {
+      if (typeof prev.balance === 'number' && q.balance - prev.balance >= 0.5) ev = 'feast'
+      m[id] = { ...(m[id] || prev), balance: q.balance }
     }
   })
   return ev

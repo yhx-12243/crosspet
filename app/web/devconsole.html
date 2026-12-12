@@ -313,11 +313,11 @@ const SCENES = [
     run: async (id, prog) => { pet(`notifyUpdate('v9.9.9')`); prog('6.5 秒后回到常态'); await wait(7000); prog('') } },
   { id: 'tired', name: '额度快用完', exp: '名牌下额度变<b>红</b>，她换成<b>累了</b>（快没电的电池），说一句累了的台词；8 秒后恢复真实额度',
     run: async (id, prog) => { const s = await petStatus(), saved = s.quota[id] ?? null
-      pet(`setQuota(${J(id)}, ${J({ text: '测试 剩余 3% ｜ 本周 剩余 40%', low: true })})`); prog('8 秒后恢复'); await wait(8000)
+      pet(`setQuota(${J(id)}, ${J({ bars: [{ label: '测试', left: 0.03 }, { label: '本周', left: 0.4 }] })})`); prog('8 秒后恢复'); await wait(8000)
       pet(`setQuota(${J(id)}, ${J(saved)})`); prog('') } },
   { id: 'reset', name: 'Codex 额度提前 reset', only: (c, id) => id === 'gpt', exp: '额度在预定重置前突然恢复 → <b>reset</b>：举着重置卡难得地笑出来 + 彩纸，约 6.5 秒；之后恢复真实额度',
     run: async (id) => { const s = await petStatus(), saved = s.quota[id] ?? null, now = Date.now() / 1000
-      const q = u => ({ text: `测试 本周 剩余 ${100 - u}%`, low: false, windows: [{ label: '本周', used: u, reset: now + 400000 }] })
+      const q = u => ({ items: [{ label: '测试 本周', pct: 100 - u }], low: false, windows: [{ label: '本周', used: u, reset: now + 400000 }] })
       pet(`setQuota('gpt', ${J(q(70))})`); await wait(500); pet(`setQuota('gpt', ${J(q(3))})`); await wait(8000); pet(`setQuota('gpt', ${J(saved)})`) } },
   { id: 'resets', name: 'Codex 重置提醒（8 档）', only: (c, id) => id === 'gpt', exp: '不联网，用假数据依次问她「会重置吗？」：先<b>查手机</b>，再按档回答——<b>官方已宣布</b>（摇铃，额度下方多一行「🔔 官方已宣布重置」）→ <b>刚重置过</b>（庆祝，额度下方「✨ 2 小时前刚重置过」）→ <b>发重置卡</b>（期待，说发的是卡、要自己去用，额度下方「🎟️ 3 小时前发了重置卡」）→ <b>85%</b>（期待）→ <b>50%</b>（半信半疑）→ <b>10%</b>（摇头）→ <b>没风声</b>（摇头，说上次是几天前）→ <b>连不上</b>（摇头）。每档约 10 秒，演完恢复真实设置',
     run: async (id, prog) => {
@@ -344,8 +344,8 @@ const SCENES = [
       pet('devPeakDone()'); prog('') } },
   { id: 'feast', name: 'DeepSeek 充值', only: (c, id) => id === 'deepseek', exp: '余额变多 → <b>feast</b>：抱着比脑袋还大的饭碗开吃 + 彩纸；之后恢复真实余额',
     run: async (id) => { const s = await petStatus(), saved = s.quota[id] ?? null
-      pet(`setQuota('deepseek', ${J({ text: '余额 ¥6.00', low: false, balance: 6 })})`); await wait(500)
-      pet(`setQuota('deepseek', ${J({ text: '余额 ¥26.00', low: false, balance: 26 })})`); await wait(8000); pet(`setQuota('deepseek', ${J(saved)})`) } },
+      pet(`setQuota('deepseek', ${J({ lines: ['余额 ¥6.00'], low: false, balance: 6 })})`); await wait(500)
+      pet(`setQuota('deepseek', ${J({ lines: ['余额 ¥26.00'], low: false, balance: 26 })})`); await wait(8000); pet(`setQuota('deepseek', ${J(saved)})`) } },
   { id: 'egg', name: '彩蛋', only: (c, id) => Object.values(manifest.characters).some(e => e.egg && e.host === id), exp: '「噗」一下变成 cos 她的 DeepSeek：跳出来 → 装模作样（一直等）→ <b>你单击桌宠</b> → 被识破 → 溜走 → 变回原角色。不点的话 40 秒后她自己溜走',
     run: async (id, prog) => { pet('playEgg(true)'); prog('现在去单击桌宠试试') } },
   { id: 'touch', name: '摸头 / 戳一下', exp: '<b>摸头</b>（爱心往上飘）→ 4 秒后<b>戳一下</b>（头边弹出「!」；DeepSeek 是生气）',
@@ -388,7 +388,7 @@ function logEvent(id, kind, data, paused) {
   const tr = document.createElement('tr')
   const t = new Date(), pad = n => String(n).padStart(2, '0')
   tr.innerHTML = `<td>${pad(t.getHours())}:${pad(t.getMinutes())}:${pad(t.getSeconds())}</td><td>${manifest.characters[id]?.name || id}</td><td>${kind === 'state' ? '状态' : '额度'}</td>
-    <td><code>${kind === 'state' ? `<b>${data.pose}</b> · ${data.event || ''}${data.tool ? ' · ' + data.tool : ''}${data.after ? ' · 捎带 ' + data.after : ''}` : (data?.text || J(data))}</code></td>
+    <td><code>${kind === 'state' ? `<b>${data.pose}</b> · ${data.event || ''}${data.tool ? ' · ' + data.tool : ''}${data.after ? ' · 捎带 ' + data.after : ''}` : (Array.isArray(data?.lines) ? data.lines.join(' / ') : J(data))}</code></td>
     <td>${paused ? '<span class="pill fb">已暂停</span>' : '<span class="pill ok">已交给桌宠</span>'}</td>`
   $('log').prepend(tr)
   while ($('log').children.length > 300) $('log').lastChild.remove()

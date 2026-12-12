@@ -14,7 +14,7 @@ test('quotaOf 只输出结构化 bars（不含 text/low），由网页层统一�
   assert.equal('text' in q, false)
   assert.equal('low' in q, false)
   const v = formatWindows(q.bars, 1792550000)
-  assert.equal(v.text, '5小时 剩余 91% ｜ 本周 剩余 59%')
+  assert.deepEqual(v.items, [{ label: '5小时', pct: 91 }, { label: '本周', pct: 59 }])
   assert.equal(v.low, false)
 })
 
@@ -22,7 +22,7 @@ test('不显示的种类不进 bars；花费也是一条，前端正确判定 lo
   const q = quotaOf([{ kind: 'opus_weekly', percentUsed: 50 }, { kind: 'spend_limit', percentUsed: 95 }])
   assert.deepEqual(q, { bars: [{ label: '花费', left: 0.05 }] })
   const v = formatWindows(q.bars, 1792550000)
-  assert.equal(v.text, '花费 剩余 5%')
+  assert.deepEqual(v.items, [{ label: '花费', pct: 5 }])
   assert.equal(v.low, true)
 })
 

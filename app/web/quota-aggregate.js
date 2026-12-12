@@ -7,17 +7,13 @@
   const SHORT = { '5小时': '5h', '本周': '周' }   // 窗口名缩写；别的（花费、Gemini 的模型池）照原样
   const LOW_LEFT = 10                             // 剩余 ≤ 10% 算紧张，和各家接入的 low 判断（用了 90%）一致
 
-  // 一段额度原文（「5小时 剩余 98% · 07:50 重置」）拆成几块，只有百分比可以单独标红。
-  // 认不出句式（余额、以后新增的写法）就整段原样显示，来源标了 low 才整段变红
-  function compact(seg, sourceLow) {
-    const m = /^(.+?) 剩余 (\d+)%(?: · (\S+) 重置)?(.*)$/.exec(seg)
-    if (!m) return [{ text: seg, low: sourceLow }]
-    const [, label, pct, time, tail] = m
+  // 结构化额度项（{ label, pct, time?, tail? }）→ 格子里的几块，只有百分比可以单独标红
+  function compact({ label, pct, time, tail }) {
     const short = SHORT[label] || label
     // label、pct 给额度条样式用（barCell）：文字样式照旧只看 text、low
     const parts = [{ text: short + ' ', label: short }, { text: pct + '%', low: +pct <= LOW_LEFT, pct: +pct }]
     if (time) parts.push({ text: ' · ' + time })
-    if (tail.trim()) parts.push({ text: ' ' + tail.trim() })   // GPT 问不到时的「· 11:30 的数据」
+    if (tail && tail.trim()) parts.push({ text: ' ' + tail.trim() })   // GPT / Gemini 问不到时的「· 11:30 的数据」/「(11:30)」
     return parts
   }
 
@@ -40,8 +36,6 @@
     const d = new Date(sec * 1000), p2 = n => String(n).padStart(2, '0')
     return d - Date.now() < 86400e3 ? p2(d.getHours()) + ':' + p2(d.getMinutes()) : (d.getMonth() + 1) + '/' + d.getDate()
   }
-  // 拼成和 text 一样的一段原文，交给 compact 去缩写、标红
-  const seg = (label, b) => (label ? label + ' ' : '') + '剩余 ' + pctOf(b.left) + '%' + (b.reset ? ' · ' + resetText(b.reset) + ' 重置' : '')
   const windowOf = (b, group) => (group && b.label.startsWith(group) ? b.label.slice(group.length) : b.label).trim()
   const POOL_SHORT = { Argon: 'Arg' }   // 池名放进格子里太长的缩短
   const CG = /claude|gpt/i, CG_ROW = 'Agy C/G'
@@ -64,7 +58,8 @@
   // 和 Claude / GPT 自己的「5h | 周」两格对齐
   // fold：底栏放不下时（见 rows），Claude/GPT 池不另起一行，和独立池一样挑一格并回第一行（「C/G 周 70%」）
   function barRows(bars, ownName, fold) {
-    const cell = (label, b) => seg(label, fold ? { left: b.left } : b)   // 并成一行时不写重置时间，不然三格太宽
+    const item = (label, b, showTime = true) => ({ label, pct: pctOf(b.left), ...(showTime && b.reset ? { time: resetText(b.reset) } : {}) })
+    const cell = (label, b) => item(label, b, !fold)   // 并成一行时不写重置时间，不然三格太宽
     const groups = []
     for (const b of bars) {
       const g = b.group || ''
@@ -72,19 +67,19 @@
       if (!e) groups.push(e = { g, list: [] })
       e.list.push(b)
     }
-    if (groups.length < 2) return [{ name: ownName, cells: bars.map(b => seg(b.label, b)) }]
+    if (groups.length < 2) return [{ name: ownName, cells: bars.map(b => item(b.label, b)) }]
     const main = [], cg = []
     groups.forEach((e, i) => {
-      if (i > 0 && CG.test(e.g) && !fold) { e.list.forEach(b => cg.push(seg(windowOf(b, e.g), b))); return }
-      if (i > 0 && CG.test(e.g)) { const b = pickBar(e.list, e.g); const win = windowOf(b, e.g); main.push(cell('C/G ' + (SHORT[win] || win), b)); return }
+      if (i > 0 && CG.test(e.g) && !fold) { e.list.forEach(b => cg.push(item(windowOf(b, e.g) || e.g, b))); return }
+      if (i > 0 && CG.test(e.g)) { const b = pickBar(e.list, e.g); const win = windowOf(b, e.g); main.push(cell(['C/G', SHORT[win] || win].filter(Boolean).join(' '), b)); return }
       const b = pickBar(e.list, e.g), win = windowOf(b, e.g)
-      main.push(cell(i === 0 ? win : [POOL_SHORT[e.g] || e.g, e.list.length > 1 ? win : ''].filter(Boolean).join(' '), b))
+      main.push(cell(i === 0 ? (win || e.g) : [POOL_SHORT[e.g] || e.g, e.list.length > 1 ? win : ''].filter(Boolean).join(' '), b))
     })
     return [main.length && { name: ownName, cells: main }, cg.length && { name: CG_ROW, cells: cg }].filter(Boolean)
   }
 
-  // quota：{ <角色 id>: { text, low } | null }；own：当前角色 id，排在最前；all：角色 id 的顺序；
-  // nameOf：id → 名字。返回 [{ id, name, cells: [parts] }]，一家 AI 一行（来源给了 bars 且有几个池的可以有几行），每个额度窗口一格（原文用「｜」隔开）。
+  // quota：{ <角色 id>: { items?, bars?, lines?, low? } | null }；own：当前角色 id，排在最前；all：角色 id 的顺序；
+  // nameOf：id → 名字。返回 [{ id, name, cells: [parts] }]，一家 AI 一行（来源给了分池 bars 的可以有几行）。
   // 没有额度（没接入、没打开开关、读不到）的 AI 直接跳过，不占行
   function rows(quota, own, all, nameOf, fold = false) {
     const out = []
@@ -92,14 +87,19 @@
     for (const id of [own, ...all.filter(i => i !== own).sort()]) {
       const q = quota[id]
       if (!q) continue
-      // 来源给了分池的结构化额度 bars（[{ label, left, reset?, group }]，目前是 Antigravity）：不拆 text，从 bars 排版。
-      // 不分池的 bars（GPT、Claude）由前端自己生成 text，过期算满、「几点的数据」、只给最紧的那格写时间都在 text 里排好了
+      // 1. 分池的结构化额度 bars（Antigravity）：按池重排（Gemini + Arg 一行、Agy C/G 另起一行）
       if (Array.isArray(q.bars) && q.bars.some(b => b.group)) {
-        for (const r of barRows(q.bars, nameOf(id), fold)) out.push({ id, name: r.name, cells: r.cells.map(seg => compact(seg, !!q.low)) })
+        for (const r of barRows(q.bars, nameOf(id), fold)) out.push({ id, name: r.name, cells: r.cells.map(compact) })
         continue
       }
-      if (!q.text) continue
-      const cells = String(q.textAlt ?? q.text).split(/\s*｜\s*/).filter(Boolean).map(seg => compact(seg, !!q.low))
+      // 2. 结构化展示项 items（GPT、Claude、Gemini week 模式）：直接缩写、标红
+      if (Array.isArray(q.items) && q.items.length) {
+        out.push({ id, name: nameOf(id), cells: q.items.map(it => compact({ ...it, tail: it.tailAlt ?? it.tail })) })
+        continue
+      }
+      // 3. 纯文本来源（DeepSeek 余额等）：直接读 lines 数组，原样显示，来源标了 low 才整段红
+      if (!Array.isArray(q.lines) || !q.lines.length) continue
+      const cells = q.lines.filter(Boolean).map(seg => [{ text: String(seg), low: !!q.low }])
       if (cells.length) out.push({ id, name: nameOf(id), cells })
     }
     // Antigravity 拆成两行后总共超过收紧字号也放不下的行数（底栏高度预算，见 render）：把它的两行并回一行再排一次

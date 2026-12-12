@@ -5,15 +5,15 @@ import { summarize, lowThresholds } from '../integrations/deepseek/dsh-plugin-cr
 
 const usd = { currency: 'USD', amount: '4.97' }, cny = { currency: 'CNY', amount: '10.00' }
 
-test('只有一种币种：和以前写的一模一样（再加上 balances）', () => {
-  assert.deepEqual(summarize([cny]), { text: '余额 ¥10.00', balance: 10, balances: { CNY: 10 }, low: false })
+test('只有一种币种：返回 lines 数组（再加上 balances）', () => {
+  assert.deepEqual(summarize([cny]), { lines: ['余额 ¥10.00'], balance: 10, balances: { CNY: 10 }, low: false })
   assert.deepEqual(summarize([{ currency: 'CNY', amount: '3.2' }]).low, true)
 })
 
-test('两种币种：顺序对调结果完全一样（#10 实测接口顺序会变）', () => {
+test('两种币种：顺序对调结果完全一样（#10 实测接口顺序会变），拆成数组不用竖线拼', () => {
   const a = summarize([usd, cny]), b = summarize([cny, usd])
   assert.deepEqual(a, b)
-  assert.equal(a.text, '余额 ¥10.00｜$4.97')
+  assert.deepEqual(a.lines, ['余额 ¥10.00', '$4.97'])
   assert.equal(a.balance, 10)
   assert.deepEqual(a.balances, { CNY: 10, USD: 4.97 })
 })
@@ -34,13 +34,13 @@ test('账号不可用（is_available=false）一律算低', () => {
 
 test('同一币种的现金和赠送钱包加在一起', () => {
   const q = summarize([{ currency: 'CNY', amount: 3 }, { currency: 'CNY', amount: '2.5' }])
-  assert.equal(q.text, '余额 ¥5.50')
+  assert.deepEqual(q.lines, ['余额 ¥5.50'])
   assert.equal(q.low, false)
 })
 
 test('余额为 0 的币种不显示；全是 0 时显示人民币', () => {
-  assert.equal(summarize([{ currency: 'CNY', amount: '0.00' }, usd]).text, '余额 $4.97')
-  assert.equal(summarize([{ currency: 'USD', amount: '0' }, { currency: 'CNY', amount: '0' }]).text, '余额 ¥0.00')
+  assert.deepEqual(summarize([{ currency: 'CNY', amount: '0.00' }, usd]).lines, ['余额 $4.97'])
+  assert.deepEqual(summarize([{ currency: 'USD', amount: '0' }, { currency: 'CNY', amount: '0' }]).lines, ['余额 ¥0.00'])
 })
 
 test('没有任何币种返回 null（插件记成 no-balance）', () => {
