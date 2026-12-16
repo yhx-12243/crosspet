@@ -263,7 +263,7 @@ extension App {
         var found: [(pid: Int32, token: String, port: Int?, at: Date)] = []
         for dir in dirs {
             guard let names = try? fm.contentsOfDirectory(atPath: dir.path) else { continue }
-            for n in names where n.hasPrefix("hub_") && n.hasSuffix(".json") {
+            for n in names where (n.hasPrefix("hub_") || n.hasPrefix("cli_")) && n.hasSuffix(".json") {
                 let url = dir.appendingPathComponent(n)
                 guard let data = fm.contents(atPath: url.path),
                       let obj = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],

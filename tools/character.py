@@ -96,7 +96,7 @@ def voices():
 
 def profile(cid):
     """设定/<id>.md → (小节, 问题)"""
-	p = TALK / f"设定/{cid}.md"
+    p = TALK / f"设定/{cid}.md"
     if not p.exists():
         return {}, [f"没有 docs/prompts/台词/设定/{cid}.md（复制 模板/设定.md 来填）"]
     t = p.read_text(encoding="utf-8")
