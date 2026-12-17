@@ -15,9 +15,10 @@ use bytes::Bytes;
 use futures_util::{FutureExt, stream::Empty};
 use http::{StatusCode, request::Parts};
 use http_body_util::combinators::BoxBody;
+use include_json::include_json;
 use rmcp::{
     handler::server::{common::FromContextPart, tool::ToolCallContext, wrapper::Parameters},
-    model::{CallToolResult, ContentBlock, JsonObject},
+    model::{CallToolResult, ContentBlock, JsonObject, object},
     tool, tool_router,
     transport::{
         StreamableHttpServerConfig, StreamableHttpService,
@@ -300,11 +301,11 @@ impl Service<Request> for CrosspetService {
 
 pub fn router() -> CrosspetService {
     let output_schemas = OutputSchemas {
-        null: Arc::new(serde_json::from_str(include_str!("mcp/null.json")).unwrap()),
-        model: Arc::new(serde_json::from_str(include_str!("mcp/model.json")).unwrap()),
-        turn_gate: Arc::new(serde_json::from_str(include_str!("mcp/turn_gate.json")).unwrap()),
-        turn_tools: Arc::new(serde_json::from_str(include_str!("mcp/turn_tools.json")).unwrap()),
-        prev: Arc::new(serde_json::from_str(include_str!("mcp/prev.json")).unwrap()),
+        null: Arc::new(object(include_json!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/api/mcp/null.json")))),
+        model: Arc::new(object(include_json!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/api/mcp/model.json")))),
+        turn_gate: Arc::new(object(include_json!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/api/mcp/turn_gate.json")))),
+        turn_tools: Arc::new(object(include_json!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/api/mcp/turn_tools.json")))),
+        prev: Arc::new(object(include_json!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/api/mcp/prev.json")))),
     };
     OUTPUT_SCHEMAS.get_or_init(|| output_schemas);
 
