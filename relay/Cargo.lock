@@ -818,8 +818,8 @@ checksum = "d902046e6a28a1e4c3cab97258a0ce11e994903f01c2d97a9447a0b3df85f4f6"
 
 [[package]]
 name = "rmcp"
-version = "3.15.0"
-source = "git+https://github.com/modelcontextprotocol/rust-sdk#ebb42a1f2c09a472bc19f4f90b03191b573243e6"
+version = "3.16.0"
+source = "git+https://github.com/modelcontextprotocol/rust-sdk#f774ca2dc7751f14f4add88c7c1d02b87f15c491"
 dependencies = [
  "base64",
  "bytes",
@@ -852,8 +852,8 @@ dependencies = [
 
 [[package]]
 name = "rmcp-macros"
-version = "3.15.0"
-source = "git+https://github.com/modelcontextprotocol/rust-sdk#ebb42a1f2c09a472bc19f4f90b03191b573243e6"
+version = "3.16.0"
+source = "git+https://github.com/modelcontextprotocol/rust-sdk#f774ca2dc7751f14f4add88c7c1d02b87f15c491"
 dependencies = [
  "darling",
  "proc-macro2",
