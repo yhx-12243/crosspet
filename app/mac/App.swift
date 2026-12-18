@@ -19,12 +19,14 @@ final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate {
     let root = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
         .appendingPathComponent("CrossPet", isDirectory: true)
     lazy var charactersDir: URL = root.appendingPathComponent("characters", isDirectory: true)
+    lazy var cardsDir: URL = root.appendingPathComponent("cards", isDirectory: true)
     lazy var commonRoot: URL = {
         let root1 = root.appendingPathComponent("web", isDirectory: true).resolvingSymlinksInPath()
         let root2 = charactersDir.resolvingSymlinksInPath()
+        let root3 = cardsDir.resolvingSymlinksInPath()
         var lca: [String] = []
-        for (a, b) in zip(root1.pathComponents, root2.pathComponents) {
-            guard a == b else { break }
+        for ((a, b), c) in zip(zip(root1.pathComponents, root2.pathComponents), root3.pathComponents) {
+            guard a == b, a == c else { break }
             lca.append(a)
         }
         return URL(fileURLWithPath: NSString.path(withComponents: lca), isDirectory: true)
@@ -32,6 +34,10 @@ final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate {
 
     var characterIds: [String] = []           // 可切换的角色（不含彩蛋）
     var skinChoices: [String: [(id: String, name: String)]] = [:]   // 角色 → 可换的衣服（皮肤）
+    var skinPacks: [String: Any]?            // 皮肤目录和装着的版本（App+Packs）；没有目录、还没算完是 nil
+    var skinRows: [String: Any] = [:]        // 桌宠页面最后一次发来的下载进度，设置页显示
+    lazy var packs = PackDownloader(root: root, repo: repoSlug) { [weak self] m in DispatchQueue.main.async { self?.packChanged(m) } }
+    lazy var cardPacks = PackDownloader(root: root, repo: repoSlug) { [weak self] m in DispatchQueue.main.async { self?.cardsPackChanged(m) } }   // 卡册的弹包：和皮肤分开下，互不取消
     var baseOutfit: [String: String] = [:]   // 原版衣服叫什么（character.json 的 outfit，比如「女仆装」）
     var displayNames: [String: String] = [:]  // id → 显示名（含用户改的名）
     var appToCharacter: [String: String] = [:]
@@ -156,6 +162,12 @@ final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate {
     var companionTarget = 0                   // 这一轮主桌宠页面发来的列表里一共几只额外桌宠：新开的那只按这个数排格子（companionOrigin）
     var eggAllowed = true                     // 有别的桌宠在场时页面发 false：右键「召唤彩蛋」变灰
     var friendshipRows: [Any] = []            // 主桌宠页面最后一次发来的友谊行，设置页显示
+    // 卡册（App+Cards.swift）
+    var cardsWindow: NSWindow?
+    var cardsWeb: WKWebView?
+    var cardsTest = false                     // 卡册窗口开的是测试模式（包和星屑不限，网页另存测试存档）
+    var cardsBadge = false                    // 现在能领包：右键菜单写「卡册 ●」
+    var cardsPackStates: [String: [String: Any]] = [:]   // 每个弹最后一条下载状态：窗口关着也记着，重新打开时补给页面
     // 小本子（App+Notebook.swift）
     var notebookPanel: NSPanel?
     var notebookWeb: WKWebView?

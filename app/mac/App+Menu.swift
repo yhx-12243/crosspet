@@ -19,6 +19,8 @@ extension App {
         add(menu, "摸摸头", #selector(pat))
         add(menu, "戳一下", #selector(poke))
         add(menu, "我们的小本子", #selector(openOwnNotebook))
+        add(menu, cardsBadge ? "卡册 ●" : "卡册", #selector(openCards))
+        refreshCardsBadge()
         let eggItem = add(menu, "召唤彩蛋", #selector(egg))
         if !eggAllowed { eggItem.action = nil }   // 有别的桌宠在场时不演彩蛋（页面发 eggAllowed:false）：没有动作的菜单项自动变灰
         // 集合不受开关限制，一直在；正集合着（包括叫了一只出来）时多一项「解散」，「集合！」把还没来的都叫来
@@ -81,8 +83,12 @@ extension App {
         menu.addItem(layerItem)
         add(menu, "设置…", #selector(openSettings))
         add(menu, "反馈问题…", #selector(openFeedback))
-        if NSEvent.modifierFlags.contains(.option) {  // 按住 ⌥ 右键才出现：给自己换立绘、加角色的人检查效果用
+        // 按住 Shift 右键才出现（和 Windows 一样）：给自己换立绘、加角色、测卡册的人用。
+        // 不用 ⌥：鼠标在桌宠身上按 ⌥ 是「让开」（她变透明、点击穿过去），右键点不到她。从菜单栏图标右键时 ⌥ 也认
+        let flags = NSEvent.modifierFlags
+        if flags.contains(.shift) || flags.contains(.option) {
             add(menu, "开发者控制台…", #selector(openDevConsole))
+            add(menu, "卡册（测试模式）", #selector(openCardsTest))   // 包和星屑不限、另存测试存档
         }
         add(menu, "回到右下角", #selector(resetPosition))
         // 藏着时（只能从菜单栏图标打开菜单）写成「取消隐藏」，不然看不出来怎么叫她回来（1.4.x 用户反馈：暂时隐藏之后不出来了）

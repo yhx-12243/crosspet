@@ -8,10 +8,10 @@ extension App {
     // 每 3 小时（和电脑醒来时）查一次 GitHub 上最新的 Release（只读公开的版本号，不发送任何数据）。
     // 自己 fork 的话改这里的仓库名。
     // 完整版本号（测试版带后缀，如 1.2.5-beta.1）存在自定义字段里；CFBundleShortVersionString 按苹果要求只放数字部分
-    var currentVersion: String { "1.4.3+9" }
+    var currentVersion: String { "1.4.3+10" }
 
     /// 语义化版本比较：先比 主.次.补丁；一样时正式版比测试版新（1.2.4 < 1.2.5-beta.1 < 1.2.5-beta.2 < 1.2.5）
-    func isNewer(_ tag: String, than current: String) -> Bool {
+    static func isNewer(_ tag: String, than current: String) -> Bool {
         func parse(_ v: String) -> (core: [Int], pre: [Substring]) {
             let s = v.trimmingCharacters(in: CharacterSet(charactersIn: "vV "))
             let t = s.split(separator: "+", maxSplits: 1).first ?? s[...]
@@ -49,7 +49,7 @@ extension App {
                 let re = try? NSRegularExpression(pattern: "/releases/tag/([^\"<]+)")
                 let tags = Set((re?.matches(in: text, range: NSRange(text.startIndex..., in: text)) ?? []).compactMap { m in
                     Range(m.range(at: 1), in: text).map { String(text[$0]) } })
-                let newer = tags.filter { self.isNewer($0, than: self.currentVersion) }.sorted { self.isNewer($0, than: $1) }
+                let newer = tags.filter { Self.isNewer($0, than: self.currentVersion) }.sorted { Self.isNewer($0, than: $1) }
                 self.firstWithAsset(newer) { tag in
                     if let tag { self.gotLatest(tag, page: URL(string: "https://github.com/\(self.repoSlug)/releases/tag/\(tag)"), manual: manual) }
                     else { self.checkStable(manual: manual) }
@@ -92,7 +92,7 @@ extension App {
     func gotLatest(_ tag: String, page: URL?, manual: Bool) {
             DispatchQueue.main.async { self.lastUpdateCheck = "\(Self.clock()) " + (tag.isEmpty ? "没拿到版本号" : "最新 \(tag)") }
             DispatchQueue.main.async {
-                if !tag.isEmpty, let page = page, self.isNewer(tag, than: self.currentVersion) {
+                if !tag.isEmpty, let page = page, Self.isNewer(tag, than: self.currentVersion) {
                     let isFresh = self.latestRelease?.tag != tag
                     self.latestRelease = (tag, page)
                     if isFresh || manual { self.js("notifyUpdate(\(self.quote(tag)))") }
@@ -197,6 +197,7 @@ extension App {
         js("setLanguage(\(quote(Lang.current))); setPetOpacity(\(petOpacity)); setAuraMode(\(quote(auraMode))); setShowName(\(showName)); setShowMinis(\(showMinis)); setMinisFrom(\(quote(minisFrom))); setAgyQuotaMode(\(quote(agyQuotaMode))); setEggsEnabled(\(eggsEnabled)); setPowerSave(\(powerSave)); setNeverSleep(\(noSleep)); setQuotaAggregate(\(quotaAggregate)); setCodexResets(\(codexResets)); setPeakStyle(\(quote(peakStyle))); setQuotaStyle(\(quote(quotaStyle))); setPeakSkins(\(peakSkinsJSON)); \(breakRemindersJS)")
         applySizes(anchor: .corner)   // 解锁过文字大小的：按画布重设窗口，左下角不动（锁着的尺寸不变）
         updatePageHidden()
+        startSkinPacks()
         stamps = [:]
         pollStates()
         refreshCodexQuota(.now)

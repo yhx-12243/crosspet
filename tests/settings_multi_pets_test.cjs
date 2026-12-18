@@ -304,7 +304,9 @@ const cases = [
   }],
   ['心的颜色用页面的配色变量，深浅色各一份', () => {
     assert(!/\.heart[^{]*\{[^}]*#[0-9a-f]{3,6}/i.test(HTML), '.heart 里不该写死颜色')
-    assert((HTML.match(/--heart:\s*#[0-9a-f]{6}/gi) || []).length === 2, '浅色、深色各该定义一份 --heart')
+    // 配色变量在共用样式 ui-base.css 里（设置页、卡册共用）
+    const css = HTML + fs.readFileSync(path.join(WEB, 'ui-base.css'), 'utf8')
+    assert((css.match(/--heart:\s*#[0-9a-f]{6}/gi) || []).length === 2, '浅色、深色各该定义一份 --heart')
   }],
   ['主桌宠：固定为某个角色', p => {
     p.push({ multiPets: true, mainPet: 'gpt' })
@@ -407,10 +409,13 @@ const cases = [
   }],
 ]
 
-let failed = 0
-for (const [name, run] of cases) {
-  try { run(makePage()); console.log('ok  ', name) }
-  catch (e) { failed++; console.log('FAIL', name, '—', e.message) }
+if (require.main !== module) module.exports = { makePage, click, hidden }   // skin_packs_page_test.cjs 也用这套假页面
+else {
+  let failed = 0
+  for (const [name, run] of cases) {
+    try { run(makePage()); console.log('ok  ', name) }
+    catch (e) { failed++; console.log('FAIL', name, '—', e.message) }
+  }
+  console.log(`${cases.length - failed}/${cases.length} 通过`)
+  process.exit(failed ? 1 : 0)
 }
-console.log(`${cases.length - failed}/${cases.length} 通过`)
-process.exit(failed ? 1 : 0)

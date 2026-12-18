@@ -128,6 +128,39 @@ if let i = CommandLine.arguments.firstIndex(of: "--companion-seq-probe") {
     exit(0)
 }
 
+// 测试用：皮肤包（tests/pack_store_probe.sh）。参数：命令 参数…
+if let i = CommandLine.arguments.firstIndex(of: "--pack-probe") {
+    let a = Array(CommandLine.arguments.dropFirst(i + 1)), url = { (n: Int) in URL(fileURLWithPath: a[n]) }
+    switch a.first {
+    case "version" where a.count == 2: print(PackStore.version(of: url(1)) ?? "null")
+    case "installed" where a.count == 2: print(PackStore.installedVersion(url(1)) ?? "null")
+    case "names": print(a.dropFirst().map { PackStore.validName($0) ? "yes" : "no" }.joined(separator: " "))
+    case "sync" where a.count == 3:
+        print(PackStore.shouldSync(url(1), catalog: (try? JSONSerialization.jsonObject(with: Data(a[2].utf8))) as? [String: Any]) ? "yes" : "no")
+    case "install" where a.count >= 5:
+        do { try PackStore.install(zips: a.dropFirst(4).map { URL(fileURLWithPath: $0) }, id: a[2], version: a[3], folder: "characters", root: url(1)); print("ok") } catch { print("failed") }
+    case "newer" where a.count == 3: print(App.isNewer(a[1], than: a[2]) ? "yes" : "no")
+    case "recover" where a.count == 2: PackStore.recover(root: url(1)); print("ok")
+    default: print("参数不对"); exit(1)
+    }
+    exit(0)
+}
+
+// 测试用：下载地址开头（tests/pack_download_probe.sh）
+if CommandLine.arguments.contains("--pack-base-probe") { print(PackDownloader.base(repo: "a/b")); exit(0) }
+// 测试用：真的下一次皮肤包，每次状态变化打印一行（tests/pack_download_probe.sh）。参数：数据目录、packGet 的 JSON
+if let i = CommandLine.arguments.firstIndex(of: "--pack-download-probe") {
+    guard i + 2 < CommandLine.arguments.count,
+          let m = (try? JSONSerialization.jsonObject(with: Data(CommandLine.arguments[i + 2].utf8))) as? [String: Any] else { print("参数不对"); exit(1) }
+    let sem = DispatchSemaphore(value: 0)
+    let d = PackDownloader(root: URL(fileURLWithPath: CommandLine.arguments[i + 1]), repo: "a/b") { s in
+        let state = s["state"] as? String ?? ""
+        print([state, s["error"] as? String, ((s["need"] as? Int64) ?? 0) > 0 ? "need" : nil].compactMap { $0 }.joined(separator: " "))   // need：空间不够时报了还差多少
+        if !["downloading", "installing"].contains(state) { sem.signal() }
+    }
+    d.get(m); sem.wait(); exit(0)
+}
+
 let app = NSApplication.shared
 let delegate = App()
 app.delegate = delegate
