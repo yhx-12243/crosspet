@@ -434,6 +434,7 @@ globalThis.EN =
 "TRAE（字节）": "TRAE (ByteDance)",
 "Grok Build（xAI）": "Grok Build (xAI)",
 "按当前模型换角色": "Character follows the current model",
+"响应 Bash 命令和轮次结束": "Reacts to Bash commands and the end of each turn",
 "按会话的模型换角色": "Character follows the session's model",
 "认不出的模型由当前角色来演": "The current character plays unknown models",
 "新开的会话生效": "Applies to new sessions",

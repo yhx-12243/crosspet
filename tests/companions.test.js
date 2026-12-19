@@ -494,6 +494,7 @@ test("rest:'stay'：没有 client 的旧 gpt@gpt 算命令行，不看 running",
 
 test('isCli：hermes 和各角色没有 client 的旧条目按默认接入算；claude-desktop / cursor 不算', () => {
   assert.equal(C.CLI_CLIENTS.has('hermes'), true)
+  assert.equal(C.isCli({ character: 'gpt', client: 'freehand' }), true)
   for (const ch of ['claude', 'gpt', 'deepseek', 'gemini', 'qwen', 'grok']) assert.equal(C.isCli({ character: ch, client: ch }), true, ch)
   assert.equal(C.isCli({ character: 'claude', client: 'claude-desktop' }), false)
   assert.equal(C.isCli({ character: 'claude', client: 'cursor' }), false)

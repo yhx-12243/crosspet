@@ -487,6 +487,126 @@ DSH_PROVIDER = """- insert:
 DSH_OURS_ONLY = "    - id: crosspet\n      name: '@local/dsh-plugin-crosspet'\n"
 
 
+class FreehandIntegrationTests(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.home = Path(tmp.name) / 'free hand'
+        self.config = self.home / 'config.json'
+        patch = mock.patch.multiple(integrate, FREEHAND_HOME=self.home, FREEHAND_CONFIG=self.config)
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def change(self, install):
+        with contextlib.redirect_stdout(io.StringIO()):
+            integrate.TARGETS['freehand'](install)
+
+    def test_missing_home_and_empty_config(self):
+        self.change(True)
+        self.assertFalse(self.home.exists())
+        self.home.mkdir()
+        self.change(True)
+        self.assertEqual(set(integrate.load_json(self.config)['hooks']),
+                         {'on_session_start', 'pre_bash', 'post_bash', 'post_turn'})
+        self.assertIn('freehand', integrate.installed())
+        self.assertEqual(integrate.SEEN_KEY['freehand'], 'freehand')
+        self.change(False)
+        self.assertEqual(integrate.load_json(self.config), {})
+        self.assertFalse(integrate.has_freehand())
+
+    def test_macos_template_and_refresh_previous_commands(self):
+        manual = 'python3 "$HOME/Library/Application Support/CrossPet/crosspet-hook.py" freehand'
+        old = {'command': '/usr/bin/python3 -I -S /old/crosspet-hook.py freehand || :', '_crosspet': 'absent'}
+        integrate.save_json(self.config, {'hooks': {'pre_bash': [{'command': manual}], 'post_turn': [old]}})
+        with mock.patch.object(sys, 'platform', 'darwin'):
+            self.change(True)
+        template = integrate.load_json(integrate.REPO / 'integrations/freehand/hooks.json')
+        self.assertEqual(integrate.load_json(self.config), template)
+        for entries in template['hooks'].values():
+            self.assertEqual(len(entries), 1)
+            self.assertIn('"$HOME/Library/Application Support/CrossPet/crosspet-hook.py" freehand', entries[0]['command'])
+        self.change(False)
+        self.assertEqual(integrate.load_json(self.config), {})
+
+    def test_linux_template_uses_installed_hook(self):
+        self.home.mkdir()
+        support = self.home / 'data dir'
+        with mock.patch.object(sys, 'platform', 'linux'), mock.patch.object(integrate, 'SUPPORT', support):
+            self.change(True)
+        hook = support / integrate.MARK
+        self.assertTrue(hook.is_file())
+        template = integrate.load_json(integrate.FREEHAND_TEMPLATE)['hooks']
+        installed = integrate.load_json(self.config)['hooks']
+        for event, entries in template.items():
+            args = shlex.split(entries[0]['command'])
+            self.assertEqual(shlex.split(installed[event][0]['command']),
+                             [sys.executable, str(hook), *args[2:]])
+
+    def test_uninstall_uses_flat_removal_without_installing_template(self):
+        ours = {'command': 'python3 /old/crosspet-hook.py freehand', 'crosspet': True}
+        user = {'command': 'notify', 'timeout_s': 9}
+        integrate.save_json(self.config, {'hooks': {'pre_bash': ['before', ours, user],
+                                                   'post_turn': 'notify', 'retired': [ours]}})
+        template = self.home / 'broken-template.json'
+        template.write_text('{')
+        with mock.patch.object(integrate, 'FREEHAND_TEMPLATE', template), \
+             mock.patch.object(integrate, 'merge_hooks', side_effect=AssertionError):
+            self.change(False)
+        self.assertEqual(integrate.load_json(self.config),
+                         {'hooks': {'pre_bash': ['before', user], 'post_turn': 'notify'}})
+
+    def test_refresh_cleans_retired_events_but_keeps_user_commands(self):
+        old = {'command': 'python3 /old/crosspet-hook.py freehand', 'crosspet': True}
+        user = [{'command': 'echo crosspet-hook.py', 'crosspet': False}, 'audit']
+        integrate.save_json(self.config, {'hooks': {'retired': [user[0], old, user[1]]}})
+        self.change(True)
+        self.assertEqual(integrate.load_json(self.config)['hooks']['retired'], user)
+        with mock.patch.object(integrate, 'backup') as backup:
+            self.change(True)
+            backup.assert_not_called()
+        self.change(False)
+        self.assertEqual(integrate.load_json(self.config), {'hooks': {'retired': user}})
+
+    def test_refresh_normalizes_commands_without_shape_markers(self):
+        user = {'model': 'example', 'hooks': {
+            'on_session_start': 'hello', 'post_turn': {'command': 'notify', 'timeout_s': 9},
+            'pre_bash': ['policy', {'command': 'echo crosspet-hook.py'}],
+            'post_bash': [], 'future_event': {'custom': True}}}
+        integrate.save_json(self.config, user)
+        self.change(True)
+        self.assertEqual(integrate.load_json(next(self.home.glob('config.json.bak-crosspet-*'))), user)
+        data = integrate.load_json(self.config)
+        for event in integrate.load_json(integrate.FREEHAND_TEMPLATE)['hooks']:
+            self.assertNotIn('_crosspet', data['hooks'][event][-1])
+        pre = data['hooks']['pre_bash']
+        self.assertEqual(pre[:-1], user['hooks']['pre_bash'])
+        pre.extend(['audit', pre[-1]])
+        integrate.save_json(self.config, data)
+        self.change(True)
+        once = self.config.read_bytes()
+        self.change(True)
+        self.assertEqual(self.config.read_bytes(), once)
+        self.assertEqual(len(integrate.load_json(self.config)['hooks']['pre_bash']), 4)
+        self.change(False)
+        self.change(False)
+        user['hooks']['pre_bash'].append('audit')
+        for event in ('on_session_start', 'post_turn'):
+            user['hooks'][event] = [user['hooks'][event]]
+        del user['hooks']['post_bash']
+        self.assertEqual(integrate.load_json(self.config), user)
+
+    def test_unrecognized_format_is_not_rewritten(self):
+        self.home.mkdir()
+        for text in ('{', '', '[]', '{"hooks":null}', '{"hooks":[]}', '{"hooks":{"post_turn":[{"other":true}]}}'):
+            with self.subTest(text=text):
+                self.config.write_text(text)
+                for install in (True, False):
+                    with self.assertRaises(ValueError):
+                        self.change(install)
+                    self.assertEqual(self.config.read_text(), text)
+                self.assertFalse(integrate.has_freehand())
+
+
 class OpenCodeIntegrationTests(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory(prefix='crosspet-opencode-integration-')

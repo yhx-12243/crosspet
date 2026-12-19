@@ -1,0 +1,28 @@
+{
+  "hooks": {
+    "on_session_start": [
+      {
+        "command": "python3 \"$HOME/Library/Application Support/CrossPet/crosspet-hook.py\" freehand",
+        "crosspet": true
+      }
+    ],
+    "pre_bash": [
+      {
+        "command": "python3 \"$HOME/Library/Application Support/CrossPet/crosspet-hook.py\" freehand",
+        "crosspet": true
+      }
+    ],
+    "post_bash": [
+      {
+        "command": "python3 \"$HOME/Library/Application Support/CrossPet/crosspet-hook.py\" freehand",
+        "crosspet": true
+      }
+    ],
+    "post_turn": [
+      {
+        "command": "python3 \"$HOME/Library/Application Support/CrossPet/crosspet-hook.py\" freehand",
+        "crosspet": true
+      }
+    ]
+  }
+}

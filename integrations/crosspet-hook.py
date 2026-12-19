@@ -5,6 +5,7 @@
     python3 crosspet-hook.py <角色id>          # 角色id：claude / gpt / deepseek / gemini
     python3 crosspet-hook.py <角色id> <事件名>  # 事件 JSON 里不带事件名的（Antigravity）
     python3 crosspet-hook.py workbuddy          # 一个程序里能用好几家模型（WorkBuddy、ZCode、Hermes Agent）：按模型选角色
+    python3 crosspet-hook.py freehand           # Freehand：按会话配置里的模型选角色
     python3 crosspet-hook.py trae               # TRAE（字节）：事件里没有模型名，默认由豆包来演
     python3 crosspet-hook.py qoder              # Qoder（阿里）：按当前模型选角色，认不出的由千问来演
     python3 crosspet-hook.py minimax            # MiniMax Code（桌面版）：按当前模型选角色，默认由 MiniMax 来演
@@ -21,6 +22,7 @@ import functools
 import http.client
 import json
 import os
+import re
 import select
 import socket
 import sys
@@ -52,6 +54,8 @@ ledger_info = {"ev": "", "tool": "", "sid": "", "turn": False}
 def get_socket():
     path = Path.home() / ".crosspet/relay.sock"
     sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    # 手动给 HTTPConnection 塞 socket 时不会应用它的 timeout；Freehand 的 pre_bash 超时会拦住命令。
+    sock.settimeout(0.5)
     sock.connect(str(path))
     return sock
 
@@ -168,6 +172,36 @@ def read_event():
         return None
 
 
+def freehand_event(raw: dict) -> dict:
+    # Freehand 0.1.5 把 command、cwd 也放在 stdin。只取动作需要的字段，不把原事件交给中转服务。
+    sid = raw.get("session")
+    if not isinstance(sid, str) or not re.fullmatch(r"[a-zA-Z0-9_-]+", sid):
+        return {}
+    kind = raw.get("event")
+    out = {"session_id": sid}
+    if kind == "on_session_start":
+        out["hook_event_name"] = "SessionStart"
+    elif kind in ("pre_bash", "post_bash"):
+        out["tool_name"] = "bash"
+        out["hook_event_name"] = "PreToolUse" if kind == "pre_bash" else "PostToolUse"
+        out["error"] = kind == "post_bash" and raw.get("exit_code") != 0
+    elif kind == "post_turn":
+        # 和 Freehand 的 control.turn 一样，只有这两个状态表示成功。
+        out["hook_event_name"] = "Stop" if raw.get("status") in ("replied", "done") else "StopFailure"
+    else:
+        return {}
+
+    # 钩子不带模型名；/model 会改会话的 config.json，不能用全局默认值或只在启动时读一次。
+    home = Path(os.getenv("FREEHAND_HOME") or Path.home() / ".freehand")
+    try:
+        config = json.loads((home / "sessions" / sid / "config.json").read_text(encoding="utf-8"))
+        if isinstance(config, dict) and isinstance(config.get("model"), str):
+            out["model"] = config["model"]
+    except (OSError, ValueError):
+        pass  # 读不到就走公共逻辑：上次记住的模型，或当前角色
+    return out
+
+
 try:
     # CC GUI SDK 的命令执行不提供 stdin；参数中只传白名单元数据，不传对话或工具参数。
     event = json.loads(base64.b64decode(sys.argv[3], validate=True).decode("utf-8")) \
@@ -177,6 +211,12 @@ except:
 if not isinstance(event, dict):
     ledger("dropped", "bad-json")
     sys.exit(0)
+
+if character == "freehand":
+    event = freehand_event(event)
+    if not event:
+        ledger("dropped", "unknown-event")
+        sys.exit(0)
 
 if character == "ccgui":
     try:
@@ -351,10 +391,10 @@ relay("write", {
 })
 
 
-# 多模型宿主（WorkBuddy、ZCode、Hermes Agent、Qwen Code、Qoder、Kimi Code、OpenCode、MiniMax Code）：事件里带当前模型名就按它选角色；认不出的模型（混元、Kimi、GLM……）
+# 多模型宿主（WorkBuddy、ZCode、Hermes Agent、Qwen Code、Qoder、Kimi Code、OpenCode、Freehand、MiniMax Code）：事件里带当前模型名就按它选角色；认不出的模型（混元、Kimi、GLM……）
 # 写给「当前角色」（current），桌宠用正在显示的角色演，不换人。当前角色另外记在 <宿主>-host.json，
 # 桌宠切到这个程序的窗口时按它换角色
-MULTI_MODEL_HOSTS = ("workbuddy", "zcode", "hermes", "qwen", "qoder", "kimi", "opencode", "trae", "ccgui", "minimax")
+MULTI_MODEL_HOSTS = ("workbuddy", "zcode", "hermes", "qwen", "qoder", "kimi", "opencode", "freehand", "trae", "ccgui", "minimax")
 # ZCode 默认用智谱的 GLM；Qwen Code、Qoder默认用千问的Qwen；Kimi Code 默认用Kimi的Kimi。它们只在会话开始时告诉模型名，
 # 之后的事件按会话 id 查当时记下的模型
 # TRAE 的钩子事件里一直没有模型名（2026-11 TRAE CN 3.4 实测），只能按默认：字节自家的豆包

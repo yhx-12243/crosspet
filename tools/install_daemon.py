@@ -14,16 +14,15 @@
 from argparse import ArgumentParser, ArgumentDefaultsHelpFormatter, SUPPRESS
 from errno import EXDEV
 from http.client import HTTPException
-from io import IOBase
 from os import access, getuid, link, X_OK
 from pathlib import Path
-from shutil import _samefile as samefile, copy, copyfileobj
+from shutil import _samefile as samefile, copy
 from subprocess import run
 from tempfile import TemporaryDirectory
 from time import sleep
-from typing import NoReturn
+from typing import Any, IO, NoReturn
 from urllib.request import urlopen
-import filecmp, json, plistlib, re, socket, sys
+import filecmp, git_utils, hashlib, json, plistlib, re, socket, sys
 
 workspace = Path(__file__).parent.parent.resolve()
 relay = workspace / 'relay'
@@ -37,26 +36,17 @@ CHROMES = ['Google/Chrome', 'Google/Chrome Beta', 'Google/Chrome Dev', 'Google/C
 dry_run = False
 
 try:
-	from _colorize import can_colorize, get_colors
+	from _colorize import can_colorize, get_colors, get_theme
 	colors = get_colors()
+	theme_argparse = get_theme().argparse
 except ImportError:
-	def can_colorize(file: IOBase):
+	def can_colorize(*, file: IO[Any]):
 		return file.isatty()
-	if can_colorize(sys.stdout):
-		class C:
-			RESET = '\x1b[0m'
-			GREEN = '\x1b[32m'
-			MAGENTA = '\x1b[35m'
-			CYAN = '\x1b[36m'
-			GREY = '\x1b[90m'
-	else:
-		class C:
-			RESET = ''
-			GREEN = ''
-			MAGENTA = ''
-			CYAN = ''
-			GREY = ''
-	colors = C()
+	class Dummy:
+		def __getattr__(self, _):
+			return ''
+	colors = Dummy()
+	theme_argparse = Dummy()
 
 def fail(msg) -> NoReturn:
 	sys.exit(
@@ -67,40 +57,12 @@ def fail(msg) -> NoReturn:
 def say(msg):
 	print((f'{colors.CYAN}[dry-run]{colors.RESET} ' if dry_run else '') + msg)
 
-def get_branch():
-	try:
-		res = run(['git', 'branch', '--show-current'], cwd=workspace, capture_output=True, text=True)
-		assert res.returncode == 0, res.stderr
-		return res.stdout.strip()
-	except:
-		return 'dev'
-
-def get_remote():
-	branch = get_branch()
-	try:
-		res = run(['git', 'config', '--get', f'branch.{branch}.remote'], cwd=workspace, capture_output=True, text=True)
-		assert res.returncode == 0, res.stderr
-		return res.stdout.strip()
-	except:
-		return 'origin'
-
-def get_default_repo():
-	remote = get_remote()
-	try:
-		res = run(['git', 'remote', 'get-url', remote], cwd=workspace, capture_output=True, text=True)
-		assert res.returncode == 0, res.stderr
-		m = re.search(r'github\.com[:/](.+?)(?:\.git)?$', res.stdout)
-		assert m, f'Failed to extract repo from {res.stdout}'
-		return m.group(1)
-	except:
-		return 'yhx-12243/crosspet'
-
 def parse_args():
 	parser = ArgumentParser(description='安装 / 卸载中转服务 crosspetd', formatter_class=lambda prog: ArgumentDefaultsHelpFormatter(prog, max_help_position=48))
 	parser.add_argument('-u', '--uninstall', action='store_true', help='卸载：停止服务，删除 launchd 配置、已安装的 crosspetd 和 Chrome 的 native messaging 配置', default=SUPPRESS)
 	parser.add_argument('-c', '--compile', action='store_true', help='是否先在 relay/ 里编译', default=SUPPRESS)
 	parser.add_argument('-s', '--source', metavar='<executable>', help='已编译的 crosspetd 位置，未指定时在 relay/target 里自动寻找', type=Path, default=SUPPRESS)
-	parser.add_argument('-g', '--download', metavar='<owner/repo>', nargs='?', help=f'从 GitHub 最新正式版下载 crosspetd {colors.GREY}(default:{colors.RESET} %(const)s{colors.GREY}){colors.RESET}', const=get_default_repo(), default=SUPPRESS)
+	parser.add_argument('-g', '--download', metavar='<owner/repo>', nargs='?', help=f'从 GitHub 最新正式版下载 crosspetd {theme_argparse.default}(default:{theme_argparse.reset} %(const)s{theme_argparse.default}){theme_argparse.reset}', const=git_utils.get_default_repo(workspace), default=SUPPRESS)
 	parser.add_argument('-d', '--dest', metavar='<dir>', help='crosspetd 安装的位置', type=Path, default=Path.home() / '.local/bin')
 	parser.add_argument('--chrome', metavar='<extension_ID>', help='Chrome 扩展的 ID (见 chrome://extensions)，如果提供则写对应的 native messaging 配置，让 Chrome 扩展能找到 crosspetd', default=SUPPRESS)
 	parser.add_argument('-n', '--dry-run', action='store_true', help='只打印要做什么，不真的做', default=SUPPRESS)
@@ -259,19 +221,31 @@ def install_binary(source: Path, dest: Path, *, move):
 		link_then_copy(source, dest)
 
 def download(repo: str, dest: Path):
-	url = f'https://github.com/{repo}/releases/latest/download/crosspetd'
-	say(f'下载 {url} → {dest}')
 	if dry_run:
+		say(f'从 GitHub 仓库 {repo} 的最新正式版下载 crosspetd → {dest}')
 		return
+	asset = git_utils.get_asset(repo)
+	url = asset['browser_download_url']
+	say(f'下载 {url} → {dest}')
 	try:
 		dest.parent.mkdir(parents=True, exist_ok=True)
 		with TemporaryDirectory(dir=dest.parent) as tmp:
 			source = Path(tmp) / 'crosspetd'
+			checksum = hashlib.sha256()
 			with urlopen(url, timeout=30) as response, source.open('wb') as f:
-				copyfileobj(response, f)
+				while chunk := response.read(128 * 1024):
+					f.write(chunk)
+					checksum.update(chunk)
+				size = f.tell()
 				length = response.headers.get('Content-Length')
-				if not f.tell() or (length is not None and str(f.tell()) != length):
-					fail(f'下载的 crosspetd 为空或不完整：{url}')
+			if not size or (length is not None and str(size) != length):
+				fail(f'下载的 crosspetd 为空或不完整：{url}')
+			if (expected := asset.get('size')) is not None and size != expected:
+				fail(f'crosspetd 大小不符（预期 {expected} 字节，实际 {size} 字节）：{url}')
+			if (digest := asset.get('digest')) is None:
+				say('未获取到发布附件的 SHA-256，跳过哈希校验')
+			elif str(digest).lower() != 'sha256:' + checksum.hexdigest():
+				fail(f'crosspetd 的 SHA-256 校验失败：{url}')
 			source.chmod(0o755)
 			install_binary(source, dest, move=True)
 	except (OSError, HTTPException) as e:

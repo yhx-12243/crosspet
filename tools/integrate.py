@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """把 CrossPet 接入各个 AI（或撤销）。install.sh / uninstall.sh 调用它，也可以单独用：
 
-    python3 tools/integrate.py install   claude-hooks | claude-mod | codex | deepseek | gemini | antigravity | workbuddy | zcode | hermes | qwen | qoder | kimi | cursor | grok | opencode | trae | ccgui | minimax
-    python3 tools/integrate.py uninstall claude-hooks | claude-mod | codex | deepseek | gemini | antigravity | workbuddy | zcode | hermes | qwen | qoder | kimi | cursor | grok | opencode | trae | ccgui | minimax
+    python3 tools/integrate.py install   claude-hooks | claude-mod | codex | deepseek | gemini | antigravity | workbuddy | zcode | hermes | qwen | qoder | kimi | cursor | grok | opencode | freehand | trae | ccgui | minimax
+    python3 tools/integrate.py uninstall claude-hooks | claude-mod | codex | deepseek | gemini | antigravity | workbuddy | zcode | hermes | qwen | qoder | kimi | cursor | grok | opencode | freehand | trae | ccgui | minimax
     python3 tools/integrate.py status
 
 原则：
@@ -153,44 +153,60 @@ def load_template(template: Path, via_cmd: bool = False) -> dict:
     return adapt(data)
 
 
-def merge_hooks(target: Path, template: Path) -> None:
-    """把模板里的钩子按事件追加进 target 的 hooks 字段。
-    先清掉所有事件里 CrossPet 自己的旧条目（包括新版模板已经不用的事件），再按模板加回去，保证不重复、不残留。"""
-    data = load_json(target)
-    hooks = data.setdefault("hooks", {})
-    for event in list(hooks):
-        kept = without_ours(hooks[event])
-        if kept:
-            hooks[event] = kept
+def without_crosspet_hooks(hooks: dict, *, flat: bool) -> dict:
+    """刷新和撤销都只过滤自己的条目，未接入的事件保持原样。"""
+    result = hooks.copy()
+    for event, value in hooks.items():
+        if flat:
+            entries = freehand_entries(hooks, event)
+            kept = [item for item in entries if not freehand_ours(item)]
+            if not all(isinstance(item, str) or isinstance(item, dict) and isinstance(item.get("command"), str)
+                       for item in entries):
+                # 未接入的新事件可能使用不同格式；只在遇到未知格式时核对模板。
+                if kept == entries and event not in load_json(FREEHAND_TEMPLATE).get("hooks", {}):
+                    continue
+                raise ValueError(f"Freehand hooks.{event} 格式无法识别，未修改")
         else:
-            del hooks[event]
-    for event, groups in load_template(template)["hooks"].items():
-        hooks[event] = hooks.get(event, []) + groups
+            entries = value
+            kept = without_ours(entries)
+        if kept == entries:
+            continue
+        if kept:
+            result[event] = kept
+        else:
+            del result[event]
+    return result
+
+
+def merge_hooks(target: Path, template: Path, *, flat: bool = False) -> None:
+    """清理旧条目后，按事件追加模板里的钩子。"""
+    data = load_json(target)
+    hooks = without_crosspet_hooks(data.get("hooks", {}), flat=flat)
+    for event, additions in load_template(template)["hooks"].items():
+        entries = freehand_entries(hooks, event) if flat else hooks.get(event, [])
+        hooks[event] = entries + additions
+    if hooks == data.get("hooks", {}):
+        return
+    data["hooks"] = hooks
     backup(target)
     save_json(target, data)
     print(f"  已写入 {target}")
 
 
-def remove_hooks(target: Path) -> None:
+def remove_hooks(target: Path, *, flat: bool = False) -> None:
     if not target.exists():
         return
     data = load_json(target)
-    hooks = data.get("hooks", {})
-    changed = False
-    for event in list(hooks):
-        kept = without_ours(hooks[event])
-        if kept != hooks[event]:
-            changed = True
-            if kept:
-                hooks[event] = kept
-            else:
-                del hooks[event]
-    if not hooks and "hooks" in data:
+    hooks = without_crosspet_hooks(data.get("hooks", {}), flat=flat)
+    if hooks == data.get("hooks", {}):
+        return
+    if hooks:
+        data["hooks"] = hooks
+    else:
         del data["hooks"]
-    if changed:
-        backup(target)
-        save_json(target, data)
-        print(f"  已从 {target} 移除 CrossPet 钩子")
+    backup(target)
+    save_json(target, data)
+    print(f"  已从 {target} 移除 CrossPet 钩子")
 
 
 def found(path: Path, app: str, ours: tuple = (), quiet: bool = False) -> bool:
@@ -1163,6 +1179,45 @@ def has_hermes() -> bool:
     return HERMES_PLUGIN.is_dir() and (HERMES_PLUGIN / "plugin.yaml").exists()
 
 
+# ---- Freehand ----
+FREEHAND_HOME = Path(os.getenv("FREEHAND_HOME") or HOME / ".freehand")
+FREEHAND_CONFIG = FREEHAND_HOME / "config.json"
+FREEHAND_TEMPLATE = REPO / "integrations/freehand/hooks.json"
+
+
+def freehand_entries(hooks: dict, event: str) -> list:
+    value = hooks.get(event, [])
+    return value if isinstance(value, list) else [value]
+
+
+def freehand_ours(entry) -> bool:
+    if not isinstance(entry, dict):
+        return False
+    # 兼容手动接入和旧版标记；crosspet: false 不是我们的命令。
+    return (entry.get("crosspet") is True or ("_crosspet" in entry and MARK in str(entry.get("command", "")))
+            or entry == {"command": 'python3 "$HOME/Library/Application Support/CrossPet/crosspet-hook.py" freehand'})
+
+
+def has_freehand() -> bool:
+    try:
+        hooks = load_json(FREEHAND_CONFIG).get("hooks", {})
+        events = load_json(FREEHAND_TEMPLATE).get("hooks", {})
+        return any(freehand_ours(item) for event in events for item in freehand_entries(hooks, event))
+    except (OSError, ValueError, AttributeError):
+        return False
+
+
+def freehand(install: bool) -> None:
+    if install:
+        if not found(FREEHAND_HOME, "Freehand"):
+            return
+        merge_hooks(FREEHAND_CONFIG, FREEHAND_TEMPLATE, flat=True)
+    else:
+        if not FREEHAND_CONFIG.exists():
+            return
+        remove_hooks(FREEHAND_CONFIG, flat=True)
+
+
 # ---- OpenCode ----
 # V2 自动发现全局 plugins 目录里的单个 JS 文件，不用改 opencode.json；插件通过 setup() 注册。
 OPENCODE_HOME = Path(os.getenv("OPENCODE_CONFIG_DIR", HOME / ".config/opencode"))
@@ -1445,6 +1500,7 @@ TARGETS = {"claude-hooks": claude_hooks,
            "cursor": cursor,
            "grok": grok,
            "opencode": opencode,
+           "freehand": freehand,
            "trae": trae,
            "ccgui": ccgui,
            "minimax": minimax}
@@ -1477,6 +1533,7 @@ def installed() -> list:
     if has_grok(): result.append("grok")
     if has_kimi() and found(KIMI_HOME, "", ("config.toml",), quiet=True): result.append("kimi")
     if has_opencode(): result.append("opencode")
+    if has_freehand(): result.append("freehand")
     if has_trae(): result.append("trae")
     if has_ccgui(): result.append("ccgui")
     if has_minimax() and found(MINIMAX_HOME, "", ("hooks.json",), quiet=True): result.append("minimax")
@@ -1526,6 +1583,7 @@ SEEN_KEY = {"claude-hooks": "claude",
             "kimi": "kimi", 
             "cursor": "cursor", 
             "grok": "grok", 
+            "freehand": "freehand",
             "opencode": "opencode", 
             "trae": "trae", 
             "ccgui": "ccgui",
@@ -1764,6 +1822,7 @@ def diagnose() -> str:
     L.append(f"[Cursor] {file_state(CURSOR_HOOKS, has_cursor)}；最近消息 {seen('cursor')}")
     L.append(f"[CC GUI] {file_state(CCGUI_HOME / 'plugins.json', has_ccgui)}；最近消息 {seen('ccgui')}")
     L.append(f"[Grok Build] {file_state(GROK_HOOKS, has_grok)}；最近消息 {seen('grok')}")
+    L.append(f"[Freehand] {file_state(FREEHAND_HOME / 'config.json', has_freehand)}；环境变量 {env_line('FREEHAND_HOME')}；最近消息 {seen('freehand')}")
     L.append(f"[OpenCode] {file_state(OPENCODE_PLUGIN, has_opencode)}；环境变量 {env_line('OPENCODE_CONFIG_DIR')}；最近消息 {seen('opencode')}")
     agy_dirs = [short(d) for d in antigravity_homes() if d.is_dir()]
     cli_bin = agy_cli_path()
@@ -1827,7 +1886,9 @@ def status() -> None:
     print("CC GUI              :", "已接入" if has_ccgui() else "未接入")
     print("MiniMax Code        :", "已接入" if has_minimax() else "未接入")
     print("Grok Build          :", "已接入" if has_grok() else "未接入")
+    print("Freehand            :", "已接入" if has_freehand() else "未接入")
     print("OpenCode            :", "已接入" if has_opencode() else "未接入")
+    print("Trae                :", "已接入" if has_trae() else "未接入")
 
 
 if __name__ == "__main__":
