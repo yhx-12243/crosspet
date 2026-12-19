@@ -6,7 +6,7 @@ use std::{
 };
 
 use compact_str::CompactString;
-use hashbrown::HashMap;
+use hashbrown::{HashMap, hash_map::Entry};
 use http::StatusCode;
 use rmcp::schemars;
 use serde::{Deserialize, Serialize};
@@ -26,10 +26,27 @@ pub struct State {
     tool: CompactString,
     /// 写入时间，Unix 秒（带小数）。也用来清掉 10 分钟（600 秒）没动静的会话。
     ts: f64,
+    /// 异步选择框弹出的原始时间（Unix 秒）。同一轮后续更新没传时，保留到弹出后 5 秒。
+    #[serde(rename = "asyncAskTs", skip_serializing_if = "Option::is_none")]
+    async_ask_ts: Option<f64>,
     /// 哪个客户端（比如 `claude-cli`、`claude-desktop`、`codex`），多桌宠时按它分给对应的那只。
     /// 不传或为空时用外层的 `client`。
     #[serde(default)]
     client: CompactString,
+}
+
+impl State {
+    fn carry_async_ask(&mut self, previous: &Self) {
+        const TURN_BOUNDARIES: [&str; 4] =
+            ["Stop", "AfterAgent", "UserPromptSubmit", "BeforeAgent"];
+
+        // 异步工具弹框就返回，桌宠轮询前可能已换了工具。只捎带原时间供提示音去重，不延长举牌动作。
+        if self.async_ask_ts.is_none() && !TURN_BOUNDARIES.contains(&self.event.as_str()) {
+            self.async_ask_ts = previous
+                .async_ask_ts
+                .filter(|&asked| (0.0..5.0).contains(&(self.ts - asked)));
+        }
+    }
 }
 
 #[derive_const(Deserialize, schemars::JsonSchema)]
@@ -38,7 +55,7 @@ pub struct SessionUpdateRequest {
     who: CompactString,
     /// 会话 id。
     sid: CompactString,
-    /// 这个会话的新状态，整条替换旧的。
+    /// 这个会话的新状态，除短暂保留的 `asyncAskTs` 外整条替换旧的。
     state: State,
     /// 哪个客户端；`state.client` 为空时补进去。
     client: CompactString,
@@ -74,7 +91,11 @@ pub fn update(SessionUpdateRequest { who, sid, mut state, client }: SessionUpdat
 
     let mut sessions: HashMap<CompactString, State> = serde_json::from_reader(BufReader::new(&f)).unwrap_or_default();
     sessions.retain(|_, st| state.ts - st.ts <= SESSION_KEEP);
-    let entry = sessions.entry(sid).insert(state);
+    let entry = sessions.entry(sid);
+    if let Entry::Occupied(previous) = &entry {
+        state.carry_async_ask(previous.get());
+    }
+    let entry = entry.insert(state);
     let sid = entry.key();
     let sid = CompactString::const_new(unsafe { &*core::ptr::from_raw_parts::<str>(sid.as_ptr(), sid.len()) });
 
