@@ -16,6 +16,11 @@ extension App {
         let v = defaults.string(forKey: "mainPet") ?? ""
         return characterIds.contains(v) ? v : ""
     }
+    /// 固定一个角色演所有 AI（设置「谁来演」）：""= 跟着 AI 换人；几个 AI 各显示一只时不生效，角色不在了当没固定
+    var soloPet: String {
+        let v = defaults.string(forKey: "soloPet") ?? ""
+        return !multiPetsOn && characterIds.contains(v) ? v : ""
+    }
     /// 要不要转发：开关开着，或者正集合着（集合不受开关限制）
     var companionsForwarding: Bool { multiPetsOn || pageGathering }
 
@@ -245,10 +250,10 @@ extension App {
         c.leave()
     }
 
-    /// 主桌宠页面让某只额外的桌宠做的事：额度庆祝（celebrate）、每对台词里她那句（chat）、集合时答到（answerRoll）、送礼那一幕（miniGift）；别的不认。
+    /// 主桌宠页面让某只额外的桌宠做的事：额度庆祝（celebrate）、每对台词里她那句（chat）、集合时答到（answerRoll）、送礼那一幕（miniGift）、头顶冒卡包（showPackGift）；别的不认。
     /// 名单要和页面（index.html 里 companionCall 那几处，送礼在 playGift）、Windows（CompanionCallRule.cs）对齐：页面新加一种，两边都要加
     func companionCall(_ call: [String: Any]) {
-        guard let id = call["id"] as? String, let fn = call["fn"] as? String, ["celebrate", "chat", "answerRoll", "miniGift"].contains(fn), let args = call["args"] as? [Any],
+        guard let id = call["id"] as? String, let fn = call["fn"] as? String, ["celebrate", "chat", "answerRoll", "miniGift", "showPackGift"].contains(fn), let args = call["args"] as? [Any],
               let c = companions[id], let data = try? JSONSerialization.data(withJSONObject: args),
               let json = String(data: data, encoding: .utf8) else { return }
         c.js("\(fn).apply(null, \(json))")
@@ -319,7 +324,7 @@ extension App {
 
     /// 三个设置一起推给主桌宠页面（启动、页面重载、设置改变时）
     func pushMultiPets() {
-        let o: [String: Any] = ["on": multiPetsOn, "rest": petsRest, "mainPet": mainPet]
+        let o: [String: Any] = ["on": multiPetsOn, "rest": petsRest, "mainPet": mainPet, "soloPet": soloPet]
         guard let data = try? JSONSerialization.data(withJSONObject: o), let json = String(data: data, encoding: .utf8) else { return }
         js("setMultiPets(\(json))")
     }
@@ -342,16 +347,21 @@ extension App {
             defaults.set(s, forKey: "mainPet")
             pushMultiPets()
             applyMainPet()
+        case "soloPet":
+            guard let s = value as? String, s.isEmpty || characterIds.contains(s) else { return true }
+            defaults.set(s, forKey: "soloPet")
+            pushMultiPets()
+            applyMainPet()
         default: return false
         }
         return true
     }
 
-    /// 固定主桌宠由外壳自己生效（页面只记着）：开关开着、固定了某个角色，就把主桌宠换成她
+    /// 固定由外壳自己生效（页面只记着）：几个 AI 各显示一只时看「主桌宠固定为」，平时看「谁来演」
     func applyMainPet() {
-        let id = mainPet
-        guard multiPetsOn, !id.isEmpty, id != currentId else { return }
-        switchTo(id, why: "manual", via: "mainPet")
+        let id = multiPetsOn ? mainPet : soloPet
+        guard !id.isEmpty, id != currentId else { return }
+        switchTo(id, why: "manual", via: multiPetsOn ? "mainPet" : "soloPet")
     }
 
     /// 共用的设置变了，额外那几只跟着（handleSettings 里调）
@@ -360,7 +370,7 @@ extension App {
         switch key {
         case "size": companions.values.forEach { $0.applySizes(anchor: .bottom) }
         case "textSize", "textLinked": companions.values.forEach { $0.applySizes(anchor: .feet) }
-        case "petOpacity", "showName", "showMinis", "minisFrom", "agyQuotaMode", "aura", "powerSave", "noSleep", "quotaStyle", "peakStyle": companionsJS(companionLookJS)
+        case "petOpacity", "showName", "showMinis", "minisFrom", "miniSlots", "agyQuotaMode", "aura", "powerSave", "noSleep", "quotaStyle", "peakStyle": companionsJS(companionLookJS)
         case "edgeDock": if !edgeDockEnabled { companions.values.forEach { $0.undock() } }
         default: break
         }
@@ -368,7 +378,7 @@ extension App {
 
     /// 额外那只的外观设置（共用的那几项）。合并额度表只在主桌宠身上，所以她的关着
     var companionLookJS: String {
-        "setLanguage(\(quote(Lang.current))); setPetOpacity(\(petOpacity)); setAuraMode(\(quote(auraMode))); setShowName(\(showName)); setShowMinis(\(showMinis)); setMinisFrom(\(quote(minisFrom))); setAgyQuotaMode(\(quote(agyQuotaMode))); setPowerSave(\(powerSave)); setNeverSleep(\(noSleep)); setQuotaAggregate(false); setPeakStyle(\(quote(peakStyle))); setQuotaStyle(\(quote(quotaStyle)))"
+        "setLanguage(\(quote(Lang.current))); setPetOpacity(\(petOpacity)); setAuraMode(\(quote(auraMode))); setShowName(\(showName)); setShowMinis(\(showMinis)); setMinisFrom(\(quote(minisFrom))); setMiniSlots(\(miniSlotsJSON)); setAgyQuotaMode(\(quote(agyQuotaMode))); setPowerSave(\(powerSave)); setNeverSleep(\(noSleep)); setQuotaAggregate(false); setPeakStyle(\(quote(peakStyle))); setQuotaStyle(\(quote(quotaStyle)))"
     }
 
     func companionsJS(_ code: String) { (Array(companions.values) + leavingCompanions).forEach { $0.js(code) } }
@@ -388,18 +398,19 @@ extension App {
     /// 每次轮询（pollStates）：stateDir 里文件名带 @ 的 -state.json，有变化就交给主桌宠页面（applyClientState）和 key 对得上的那只
     func pollClientStates() {
         guard companionsForwarding else { return }
-        let names = (try? FileManager.default.contentsOfDirectory(atPath: stateDir.path)) ?? []
+        let dir = stateDir.path
+        let names = (try? FileManager.default.contentsOfDirectory(atPath: dir)) ?? []
         for name in names where name.hasSuffix("-state.json") && name.contains("@") {
             let key = String(name.dropLast("-state.json".count))
             guard let at = key.firstIndex(of: "@") else { continue }
             let character = String(key[..<at]), client = String(key[key.index(after: at)...])
             guard characterIds.contains(character), !client.isEmpty else { continue }
-            let url = stateDir.appendingPathComponent(name)
-            guard let stamp = (try? FileManager.default.attributesOfItem(atPath: url.path))?[.modificationDate] as? Date,
+            let path = dir + "/" + name
+            guard let stamp = stateModified(at: path),
                   stamp != stamps[key + "-state"] else { continue }
             stamps[key + "-state"] = stamp
             if Date().timeIntervalSince(stamp) > 600 { continue }   // 和按角色的一样：只认 10 分钟内的
-            guard let data = try? Data(contentsOf: url), let text = String(data: data, encoding: .utf8),
+            guard let data = try? Data(contentsOf: URL(fileURLWithPath: path, isDirectory: false)), let text = String(data: data, encoding: .utf8),
                   (try? JSONSerialization.jsonObject(with: data)) is [String: Any] else { continue }
             clientStateSeen.insert(character)
             clientStates[key] = (text, stamp)
@@ -492,6 +503,21 @@ extension App {
         Set(NSWorkspace.shared.runningApplications.filter { !$0.isTerminated }.compactMap { $0.bundleIdentifier.flatMap(clientOf) })
     }
 
+    var followAgentVisibility: Bool { defaults.bool(forKey: "followAgentVisibility") }
+
+    // 和 Windows 一样，外壳只报告仍在运行的桌面程序，主页面合并命令行会话并决定是否待命。
+    func pushAgentPresence() {
+        guard ready else { return }
+        let enabled = followAgentVisibility
+        js("setAgentPresence(\(enabled), \(enabled && !runningClients().isEmpty))")
+    }
+
+    func setAgentStandby(_ standby: Bool) {
+        guard petVisibility != .manual else { return }
+        if standby { closeNotebook() }
+        petVisibility = standby ? .standby : .visible
+    }
+
     func clientOf(_ b: String) -> String? {
         if b == Self.claudeDesktopBundle { return "claude-desktop" }
         // 新的「ChatGPT」就是改了名的 Codex 程序（包名还是 com.openai.codex）；旧的聊天版改叫 ChatGPT Classic（com.openai.chat），里面没有 Codex、
@@ -510,6 +536,7 @@ extension App {
         let code = "clientQuit(\(quote(client)))"
         js(code)
         for c in companions.values { c.js(code) }
+        if followAgentVisibility { pushAgentPresence() }
     }
 
     func pushRunning(force: Bool = false) {

@@ -499,6 +499,23 @@ def character_for_url(url: str):
     return None
 
 
+def hermes_fallback():
+    """仅当 Hermes 模型无法识别时才读。角色删除、改为皮肤或配置损坏时照旧交给当前角色。"""
+    try:
+        pref = json.loads((app_data / "hermes-fallback.json").read_text(encoding="utf-8-sig"))
+        cid = pref.get("character") if isinstance(pref, dict) else None
+        if not isinstance(cid, str) or not cid or cid in (".", "..", "current") or any(c in cid for c in "/\\:@\0"):
+            return None
+        folder = characters_dir / cid
+        info = json.loads((folder / "character.json").read_text(encoding="utf-8-sig"))
+        if isinstance(info, dict) and "skinOf" not in info and not info.get("egg") and any(
+                (folder / f"{pose}.{ext}").is_file() for pose in ("idle", "default") for ext in ("webp", "png")):
+            return cid
+    except (OSError, ValueError):
+        pass
+    return None
+
+
 def installed(c) -> bool:
     return bool(c) and (characters_dir / c / "character.json").exists() and \
         any((characters_dir / c / f"idle.{ext}").exists() for ext in ("webp", "png"))
@@ -528,7 +545,9 @@ if character in MULTI_MODEL_HOSTS:
     model = remember_session_model(host)
     mapped = qoder_character(model) if host == "qoder" else character_for_model(model)
     # 对应的角色还没装（比如还没画立绘的新角色）：当成认不出的模型，由当前角色来演
-    if mapped and not installed(mapped):
+    if host == "hermes" and not mapped:
+        mapped = hermes_fallback()
+    elif mapped and not installed(mapped):
         mapped = None
     # Qoder 认不出的模型（促销期把匿名模型 HungerG 放首位等）由千问来演，状态记在千问名下。
     # 只限 Qoder：ZCode、Qwen Code、Kimi Code 等认不出的模型照旧由当前角色来演（设置页的说明就是这么写的）
@@ -757,6 +776,10 @@ elif name in ("SessionEnd",):
 
 state = {"pose": pose, "event": name, "tool": tool, "ts": time.time(),
          "host": source_host, "session": turn_sid, "turn": effective_turn}
+# 没有会话号就不会写会话表。主桌宠也要拿到退出通知使用的客户端名，
+# 才能在关闭桌面应用时只清掉它的任务，保留仍在工作的命令行。
+if not turn_sid:
+    state["client"] = client
 borrowed = False
 if pose == "thinking" and name in ("PreInvocation", "PostToolUse", "AfterTool"):
     # 快的工具（ls、读文件、grep）从开始到结束常常不到 0.3 秒，桌宠每 0.3 秒才读一次，

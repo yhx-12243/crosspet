@@ -7,25 +7,25 @@ const at = (m, d, h = 12) => new Date(2026, m - 1, d, h).getTime()
 const seeded = s => () => { s |= 0; s = s + 0x6D2B79F5 | 0; let t = Math.imul(s ^ s >>> 15, 1 | s); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296 }
 
 const H = 3_600_000
-test('claim：一次给 3 包，之后 3 小时内不能再领', () => {
+test('claim：一次给 3 包，之后 1 小时内不能再领', () => {
   const a = S.claim(S.empty(), at(12, 20, 9))
   assert.equal(S.packsLeft(a), 3)
-  assert.equal(S.claim(a, at(12, 20, 11)), null)
-  assert.equal(S.nextClaimAt(a, at(12, 20, 11)), at(12, 20, 12))
-  assert.equal(S.packsLeft(S.claim(a, at(12, 20, 12))), 6)
+  assert.equal(S.claim(a, at(12, 20, 10) - 1), null)
+  assert.equal(S.nextClaimAt(a, at(12, 20, 9) + H / 2), at(12, 20, 10))
+  assert.equal(S.packsLeft(S.claim(a, at(12, 20, 10))), 6)
 })
-test('claim：一天最多 4 次（12 包），第二天零点以后才能再领', () => {
+test('claim：一天最多 8 次（24 包），第二天零点以后才能再领', () => {
   let s = S.empty()
-  for (const h of [8, 11, 14, 17]) s = S.claim(s, at(12, 20, h))
-  assert.equal(S.packsLeft(s), 12)
+  for (let h = 8; h < 16; h++) s = S.claim(s, at(12, 20, h))
+  assert.equal(S.packsLeft(s), 24)
   assert.equal(S.claim(s, at(12, 20, 21)), null)
   assert.equal(S.nextClaimAt(s, at(12, 20, 21)), at(12, 21, 0))
-  assert.equal(S.packsLeft(S.claim(s, at(12, 21, 0))), 15)
+  assert.equal(S.packsLeft(S.claim(s, at(12, 21, 0))), 27)
 })
-test('claim：晚上领过，过了零点还要等满 3 小时', () => {
-  const s = S.claim(S.empty(), at(12, 20, 23))
-  assert.equal(S.claim(s, at(12, 21, 1)), null)
-  assert.equal(S.nextClaimAt(s, at(12, 21, 1)), at(12, 21, 2))
+test('claim：晚上领过，过了零点还要等满 1 小时', () => {
+  const s = S.claim(S.empty(), at(12, 20, 23) + H / 2)
+  assert.equal(S.claim(s, at(12, 21, 0)), null)
+  assert.equal(S.nextClaimAt(s, at(12, 21, 0)), at(12, 21, 0) + H / 2)
 })
 test('claim：系统时间往回调，不能领', () => {
   const s = S.claim(S.empty(), at(12, 20, 12))
@@ -125,6 +125,28 @@ test('merge：各取多的，花掉的不会退回来', () => {
   assert.deepEqual(S.merge({ ...a, claims: { day: '2026-12-03', n: 3, last: at(12, 3, 15) } }, a).claims, { day: '2026-12-03', n: 3, last: at(12, 3, 15) })
   assert.deepEqual(m.sets['CP-T'], { owned: { a: 3, b: 1 } })
 })
+test('见面礼：500 星屑只送一次，老存档也补；关窗重开、从备份恢复都不再送', () => {
+  const a = S.giveGift(S.empty())
+  assert.equal(S.dustOf(a), 500)
+  assert.equal(S.giveGift(a), null)
+  assert.equal(S.giveGift(S.merge(JSON.parse(JSON.stringify(a)), null)), null)   // 关窗重开
+  const old = { v: 1, packs: { got: 9, used: 9 }, claims: { day: null, n: 0, last: 0 }, sets: { A: { owned: { a: 2 }, dustGot: 700, dustUsed: 40 } } }
+  const b = S.giveGift(S.merge(old, null))
+  assert.equal(S.dustOf(b), 1160)
+  const spent = S.buy(b, list, 'claude')
+  for (const m of [S.merge(spent, old), S.merge(old, spent)]) {   // 备份是送之前的那份：花掉的不回来，也不再送
+    assert.equal(S.dustOf(m), 860)
+    assert.equal(S.giveGift(m), null)
+  }
+  // 换回不认识这个字段的旧版再换回来：补的还是同一份，余额不变
+  const { gift, ...lost } = spent
+  assert.equal(S.dustOf(S.giveGift(S.merge(lost, null))), 860)
+})
+test('见面礼：够买一个专包加两个综合包', () => {
+  let s = S.giveGift(S.empty())
+  for (const kind of ['claude', 'all', 'all']) s = S.buy(s, list, kind)
+  assert.equal(S.dustOf(s), 0)
+})
 test('老存档：各弹星屑加起来，包和卡不变；再读一遍不变', () => {
   const old = { v: 1, packs: { got: 9, used: 6 }, claims: { day: null, n: 0, last: 0 }, sets: { A: { owned: { a: 2 }, dustGot: 50, dustUsed: 40 }, B: { owned: {}, dustGot: 30, dustUsed: 5 } } }
   const m = S.merge(old, null)
@@ -164,4 +186,28 @@ test('merge：弹名、卡号是 toString / constructor 这类名字也不出错
   assert.equal(S.packsLeft(a, 'toString'), 2)
   assert.equal(S.packsLeft(S.empty(), 'constructor'), 0)
   assert.deepEqual(S.progress(S.empty(), 'toString', [{ key: 'constructor', tier: 'R', pets: [] }]), { have: 0, total: 1 })
+})
+
+test('送的包：取多的，只报变多的，重复同步不多给', () => {
+  const t = { all: 2, pets: { claude: 1 } }
+  const a = S.takeBonus(S.empty(), t)
+  assert.deepEqual(a.gained, t)
+  assert.equal(S.packsLeft(a.state), 2)
+  assert.equal(S.packsLeft(a.state, 'claude'), 1)
+  assert.equal(S.takeBonus(a.state, t), null)
+  assert.equal(S.takeBonus(a.state, { all: 1, pets: {} }), null)
+  assert.deepEqual(S.takeBonus(a.state, { all: 2, pets: { claude: 1, gpt: 1 } }).gained, { all: 0, pets: { gpt: 1 } })
+})
+test('只有送的专包、没买过：能开，开完就没了', () => {
+  const s = S.takeBonus(S.empty(), { all: 0, pets: { claude: 1 } }).state
+  assert.deepEqual(S.openList(s, list), ['claude'])
+  const r = S.open(s, 'CP-T', list, 'claude', Math.random)
+  assert.equal(r.drawn.length, 5)
+  assert.equal(S.packsLeft(r.state, 'claude'), 0)
+  assert.equal(S.open(r.state, 'CP-T', list, 'claude', Math.random), null)
+})
+test('合并：bonus 各取多的，旧存档没有就是 0，坏的丢掉', () => {
+  const s = S.takeBonus(S.empty(), { all: 3, pets: { gpt: 2 } }).state
+  assert.deepEqual(S.merge(s, { v: 1, packs: { got: 3, used: 3 } }).bonus, s.bonus)
+  assert.deepEqual(S.merge({ v: 1, bonus: { all: -1, pets: { gpt: 'x' } } }, null).bonus, { all: 0, pets: {} })
 })

@@ -35,9 +35,9 @@ extension App {
     }
 
     /// 装着的弹包各是哪个版本：读 cards/<弹>/.crosspet-pack.json，没有记号的（以前手放进去的）算一次、写上
-    func cardsInstalled() -> [String: String] {
+    func cardsInstalled(_ sets: [[String: Any]]) -> [String: String] {
         var installed: [String: String] = [:]
-        for set in cardSets() {
+        for set in sets {
             guard let id = set["id"] as? String, let v = PackStore.installedVersion(cardsDir.appendingPathComponent(id)) else { continue }
             installed[id] = v
         }
@@ -48,12 +48,11 @@ extension App {
     func cardsPayload() -> [String: Any] {
         // N 卡立绘和页面拼的头像路径都以 characters/ 开头，所以取解析软链接后的父目录。
         let spriteBase = charactersDir.resolvingSymlinksInPath().deletingLastPathComponent().absoluteString
-        var payload: [String: Any] = ["sets": cardSets(), "installed": cardsInstalled(), "app": currentVersion,
+        let sets = cardSets()
+        var payload: [String: Any] = ["sets": sets, "installed": cardsInstalled(sets), "app": currentVersion,
                                       "spriteBase": spriteBase, "names": displayNames, "lang": Lang.current, "test": cardsTest]
         if let id = currentId {
             if let accent = accents[id] { payload["accent"] = accent }
-            let skin = (defaults.dictionary(forKey: "skins") as? [String: String])?[id] ?? ""
-            if let idle = cardImages(skin.isEmpty ? id : skin)["idle"] ?? cardImages(id)["idle"] { payload["hero"] = idle }
         }
         return payload
     }
@@ -105,6 +104,7 @@ extension App {
         if let w = cardsWindow {
             NSApp.activate(ignoringOtherApps: true)
             w.makeKeyAndOrderFront(nil)
+            ownWindowChanged()
             return
         }
         let config = WKWebViewConfiguration()
@@ -132,19 +132,17 @@ extension App {
         w.contentView!.addSubview(v)
         cardsWindow = w
         cardsWeb = v
-        NotificationCenter.default.addObserver(forName: NSWindow.willCloseNotification, object: w, queue: .main) { [weak self] _ in
-            self?.cardsWeb = nil
-            self?.cardsWindow = nil
-            self?.refreshCardsBadge()   // 关窗口时可能刚领过包：菜单上的点跟着更新
-        }
+        w.delegate = self
         NSApp.activate(ignoringOtherApps: true)
         w.makeKeyAndOrderFront(nil)
+        ownWindowChanged()
     }
 
     /// cards.html 发来的：cardsReady → 先给备份、再给弹包，再补上窗口关着时的下载状态；cardsStore → 写备份；
     /// cardsIndex → 取弹包索引；packGet / packCancel → 只收卡册的（kind 是 cards），交给 cardPacks
     func handleCards(_ body: Any) {
         guard let d = body as? [String: Any], let v = cardsWeb else { return }
+        if let name = d["cardSound"] as? String { sounds.card(name, at: root); return }
         if d["cardsReady"] as? Bool == true {
             let states = cardsPackStates.keys.sorted().compactMap { cardsPackStates[$0] }.map { "packState(\(Self.json($0)))" }
             v.evaluateJavaScript((["restoreCards(\(savedCardsJSON()))", "setCards(\(Self.json(cardsPayload())))"] + states).joined(separator: "; "), completionHandler: nil)

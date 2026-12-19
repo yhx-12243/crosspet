@@ -53,14 +53,15 @@ test('myPacks：只列手上有的，综合包在前，这一弹没有的角色�
 test('shop：综合包始终标 100；星屑够才能买', () => {
   const m = V.model(set, '../', names), list = R.cardList(data)
   const s = { ...S.claim(S.empty(), at(12, 20, 9)), dust: { got: 150, used: 0 } }
-  const a = V.shop(s, m, list, at(12, 20, 10))
+  const a = V.shop(s, m, list, at(12, 20, 9, 15))
   assert.deepEqual(a.packs[0], { kind: 'all', name: '综合包', size: 3, price: 100, canBuy: true })
   assert.deepEqual(a.packs.find(p => p.kind === 'claude'), { kind: 'claude', name: 'Claude 专包', size: 5, price: 300, canBuy: false })
   assert.equal(a.dust, 150)
-  assert.deepEqual(a.claim, { ready: false, at: at(12, 20, 12), wait: '2 小时' })
+  assert.deepEqual(a.claim, { ready: false, at: at(12, 20, 10), wait: '45 分' })
 })
 test('waitText', () => {
   assert.equal(V.waitText(2 * 3_600_000 + 15 * 60_000), '2 小时 15 分')
+  assert.equal(V.waitText(2 * 3_600_000), '2 小时')
   assert.equal(V.waitText(45 * 60_000), '45 分')
   assert.equal(V.waitText(20_000), '不到 1 分')
 })
@@ -77,7 +78,8 @@ test('revealKind', () => {
 })
 test('badge：能领包时为真', () => {
   assert.equal(V.badge(S.empty(), at(12, 20)), true)
-  assert.equal(V.badge(S.claim(S.empty(), at(12, 20)), at(12, 20, 13)), false)
+  assert.equal(V.badge(S.claim(S.empty(), at(12, 20)), at(12, 20, 12, 59)), false)
+  assert.equal(V.badge(S.claim(S.empty(), at(12, 20)), at(12, 20, 13)), true)
 })
 
 // 防误点：领完、买完、收下以后，鼠标底下可能换成了别的按钮
@@ -106,4 +108,16 @@ test('防误点：接着买同一种不挡，但也算点了一下，从这一�
 test('防误点：正挡着的时候又买了一包、这回没动，原来的照旧挡', () => {
   const g = V.slipStart(null, 'claude', 500, 300, 1000)
   assert.equal(V.slipStart(g, 'claude', 300, 300, 1100), g)
+})
+
+test('myPacks：只有送的专包、没买过的角色也列出来', () => {
+  const m = V.model(set, '../', names)
+  const s = { ...S.empty(), bonus: { all: 0, pets: { claude: 1, nobody: 2 } } }
+  assert.deepEqual(V.myPacks(s, m, R.cardList(data)).packs.map(p => [p.kind, p.n, p.canOpen]), [['claude', 1, true], ['nobody', 2, false]])
+})
+test('badge：没看过的送的包也标点', () => {
+  const s = S.claim(S.empty(), at(12, 20)), now = at(12, 20, 12, 5)
+  assert.equal(V.badge(s, now), false)
+  assert.equal(V.badge(s, now, { all: 0, pets: {} }), false)
+  assert.equal(V.badge(s, now, { all: 1, pets: {} }), true)
 })
