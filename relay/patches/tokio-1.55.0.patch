@@ -1,8 +1,8 @@
 diff --git a/src/fs/file.rs b/src/fs/file.rs
-index 9941cd0..8cf9e53 100644
+index b452d63..48df08b 100644
 --- a/src/fs/file.rs
 +++ b/src/fs/file.rs
-@@ -723,7 +723,7 @@ impl AsyncSeek for File {
+@@ -729,7 +729,7 @@ impl AsyncSeek for File {
          let inner = me.inner.get_mut();
  
          match inner.state {
@@ -11,7 +11,7 @@ index 9941cd0..8cf9e53 100644
                  "other file operation is pending, call poll_complete before start_seek",
              )),
              State::Idle(ref mut buf_cell) => {
-@@ -836,7 +836,7 @@ impl AsyncWrite for File {
+@@ -842,7 +842,7 @@ impl AsyncWrite for File {
  
                          (Operation::Write(res), buf)
                      })
@@ -20,7 +20,7 @@ index 9941cd0..8cf9e53 100644
  
                      if res.is_err() {
                          // Restore a valid Idle state before returning the error.
-@@ -916,7 +916,7 @@ impl AsyncWrite for File {
+@@ -922,7 +922,7 @@ impl AsyncWrite for File {
  
                          (Operation::Write(res), buf)
                      })
@@ -29,7 +29,7 @@ index 9941cd0..8cf9e53 100644
  
                      if res.is_err() {
                          // Restore a valid Idle state before returning the error.
-@@ -1164,7 +1164,7 @@ impl Inner {
+@@ -1170,7 +1170,7 @@ impl Inner {
          match Self::spawn_blocking_read(buf, std, max_buf_size).await {
              Ok(result) => result,
              Err(e) => (
@@ -51,7 +51,7 @@ index 46c08ed..44e71f1 100644
      }
  }
 diff --git a/src/io/blocking.rs b/src/io/blocking.rs
-index 0ccb285..0bbb8ae 100644
+index 70b80ba..cbada65 100644
 --- a/src/io/blocking.rs
 +++ b/src/io/blocking.rs
 @@ -102,7 +102,7 @@ where
@@ -108,7 +108,7 @@ index 0ccb285..0bbb8ae 100644
                          };
                          self.state = State::Busy(rx);
  
-@@ -400,6 +400,4 @@ cfg_fs! {
+@@ -400,9 +400,7 @@ cfg_fs! {
      }
  }
  
@@ -116,6 +116,9 @@ index 0ccb285..0bbb8ae 100644
 -    io::Error::other(crate::util::error::RUNTIME_SHUTTING_DOWN_ERROR)
 -}
 +const GONE: io::Error = io::const_error!(io::ErrorKind::Other, crate::util::error::RUNTIME_SHUTTING_DOWN_ERROR);
+ 
+ #[cfg(all(
+     test,
 diff --git a/src/io/util/buf_reader.rs b/src/io/util/buf_reader.rs
 index ec8604b..11f4ea0 100644
 --- a/src/io/util/buf_reader.rs
@@ -145,7 +148,7 @@ index ec8604b..11f4ea0 100644
  
  impl<R: AsyncRead> AsyncRead for BufReader<R> {
 diff --git a/src/io/util/buf_writer.rs b/src/io/util/buf_writer.rs
-index 5b9fc96..94a0b8d 100644
+index db713d8..f3fc07d 100644
 --- a/src/io/util/buf_writer.rs
 +++ b/src/io/util/buf_writer.rs
 @@ -63,7 +63,7 @@ impl<W: AsyncWrite> BufWriter<W> {
@@ -186,13 +189,13 @@ index b79455e..2f2bdbb 100644
  
  impl<A> Future for ReadExact<'_, A>
 diff --git a/src/lib.rs b/src/lib.rs
-index 8e125a2..6a89787 100644
+index 769f3bd..b625dd1 100644
 --- a/src/lib.rs
 +++ b/src/lib.rs
-@@ -22,6 +22,7 @@
- #![cfg_attr(docsrs, allow(unused_attributes))]
- #![cfg_attr(loom, allow(dead_code, unreachable_pub))]
- #![cfg_attr(windows, allow(rustdoc::broken_intra_doc_links))]
+@@ -25,6 +25,7 @@
+     any(windows, target_family = "wasm"),
+     allow(rustdoc::broken_intra_doc_links)
+ )]
 +#![feature(ergonomic_clones, io_const_error)]
  
  //! A runtime for writing reliable network applications without compromising speed.
@@ -209,7 +212,7 @@ index 3d6513b..433ee17 100644
  impl<T> UnsafeCell<T> {
      pub(crate) const fn new(data: T) -> UnsafeCell<T> {
 diff --git a/src/net/tcp/listener.rs b/src/net/tcp/listener.rs
-index c7c788b..226a620 100644
+index dbebdda..cff6354 100644
 --- a/src/net/tcp/listener.rs
 +++ b/src/net/tcp/listener.rs
 @@ -112,7 +112,7 @@ impl TcpListener {
@@ -235,10 +238,10 @@ index d58275d..3290b68 100644
              "invalid address family (not IPv4 or IPv6)",
          )),
 diff --git a/src/net/tcp/stream.rs b/src/net/tcp/stream.rs
-index b453d78..e50c515 100644
+index 3db8dc6..b55d661 100644
 --- a/src/net/tcp/stream.rs
 +++ b/src/net/tcp/stream.rs
-@@ -131,7 +131,7 @@ impl TcpStream {
+@@ -136,7 +136,7 @@ impl TcpStream {
              }
  
              Err(last_err.unwrap_or_else(|| {
@@ -288,10 +291,10 @@ index 32a0d98..b15dbdb 100644
      }
  
 diff --git a/src/net/unix/pipe.rs b/src/net/unix/pipe.rs
-index bb0fad9..5f15c6b 100644
+index efd342c..1c8db01 100644
 --- a/src/net/unix/pipe.rs
 +++ b/src/net/unix/pipe.rs
-@@ -272,7 +272,7 @@ impl OpenOptions {
+@@ -276,7 +276,7 @@ impl OpenOptions {
          let file = options.open(path)?;
  
          if !self.unchecked && !is_pipe(file.as_fd())? {
@@ -300,7 +303,18 @@ index bb0fad9..5f15c6b 100644
          }
  
          Ok(file)
-@@ -418,7 +418,7 @@ impl Sender {
+@@ -289,9 +289,7 @@ impl Default for OpenOptions {
+     }
+ }
+ 
+-fn closed_err() -> io::Error {
+-    io::Error::new(io::ErrorKind::BrokenPipe, "pipe sender has been shut down")
+-}
++const CLOSED_ERR: io::Error = io::const_error!(io::ErrorKind::BrokenPipe, "pipe sender has been shut down");
+ 
+ #[derive(Clone, Copy, PartialEq, Eq, Debug)]
+ enum PipeEnd {
+@@ -432,7 +430,7 @@ impl Sender {
      /// explicitly with [`Runtime::enter`](crate::runtime::Runtime::enter) function.
      pub fn from_owned_fd(owned_fd: OwnedFd) -> io::Result<Sender> {
          if !is_pipe(owned_fd.as_fd())? {
@@ -309,7 +323,7 @@ index bb0fad9..5f15c6b 100644
          }
  
          let flags = get_file_flags(owned_fd.as_fd())?;
-@@ -426,7 +426,7 @@ impl Sender {
+@@ -440,7 +438,7 @@ impl Sender {
              set_nonblocking(owned_fd.as_fd(), flags)?;
              Sender::from_owned_fd_unchecked(owned_fd)
          } else {
@@ -318,7 +332,79 @@ index bb0fad9..5f15c6b 100644
                  io::ErrorKind::InvalidInput,
                  "not in O_WRONLY or O_RDWR access mode",
              ))
-@@ -966,7 +966,7 @@ impl Receiver {
+@@ -531,7 +529,7 @@ impl Sender {
+     /// consumed by an attempt to write that fails with `WouldBlock` or
+     /// `Poll::Pending`.
+     pub async fn ready(&self, interest: Interest) -> io::Result<Ready> {
+-        let io = self.io.as_ref().ok_or_else(closed_err)?;
++        let io = self.io.as_ref().ok_or(CLOSED_ERR)?;
+         let event = io.registration().readiness(interest).await?;
+         Ok(event.ready)
+     }
+@@ -611,7 +609,7 @@ impl Sender {
+     pub fn poll_write_ready(&self, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
+         match self.io.as_ref() {
+             Some(io) => io.registration().poll_write_ready(cx).map_ok(|_| ()),
+-            None => Poll::Ready(Err(closed_err())),
++            None => Poll::Ready(Err(CLOSED_ERR)),
+         }
+     }
+ 
+@@ -679,7 +677,7 @@ impl Sender {
+     ///
+     /// [`WouldBlock`]: std::io::ErrorKind::WouldBlock
+     pub fn try_write(&self, buf: &[u8]) -> io::Result<usize> {
+-        let io = self.io.as_ref().ok_or_else(closed_err)?;
++        let io = self.io.as_ref().ok_or(CLOSED_ERR)?;
+         io.registration()
+             .try_io(Interest::WRITABLE, || (&**io).write(buf))
+     }
+@@ -755,7 +753,7 @@ impl Sender {
+     ///
+     /// [`WouldBlock`]: std::io::ErrorKind::WouldBlock
+     pub fn try_write_vectored(&self, buf: &[io::IoSlice<'_>]) -> io::Result<usize> {
+-        let io = self.io.as_ref().ok_or_else(closed_err)?;
++        let io = self.io.as_ref().ok_or(CLOSED_ERR)?;
+         io.registration()
+             .try_io(Interest::WRITABLE, || (&**io).write_vectored(buf))
+     }
+@@ -787,7 +785,7 @@ impl Sender {
+     /// [`writable()`]: Self::writable()
+     /// [`ready()`]: Self::ready()
+     pub fn try_io<R>(&self, f: impl FnOnce() -> io::Result<R>) -> io::Result<R> {
+-        let io = self.io.as_ref().ok_or_else(closed_err)?;
++        let io = self.io.as_ref().ok_or(CLOSED_ERR)?;
+         io.registration()
+             .try_io(Interest::WRITABLE, || io.try_io(f))
+     }
+@@ -808,7 +806,7 @@ impl Sender {
+     /// perform the conversion. The returned file descriptor will be in nonblocking
+     /// mode.
+     pub fn into_nonblocking_fd(self) -> io::Result<OwnedFd> {
+-        let io = self.io.ok_or_else(closed_err)?;
++        let io = self.io.ok_or(CLOSED_ERR)?;
+         let mio_pipe = io.into_inner()?;
+ 
+         // Safety: the pipe is now deregistered from the event loop
+@@ -827,7 +825,7 @@ impl AsyncWrite for Sender {
+     ) -> Poll<io::Result<usize>> {
+         match self.get_mut().io.as_mut() {
+             Some(io) => Pin::new(io).poll_write(cx, buf),
+-            None => Poll::Ready(Err(closed_err())),
++            None => Poll::Ready(Err(CLOSED_ERR)),
+         }
+     }
+ 
+@@ -838,7 +836,7 @@ impl AsyncWrite for Sender {
+     ) -> Poll<io::Result<usize>> {
+         match self.get_mut().io.as_mut() {
+             Some(io) => Pin::new(io).poll_write_vectored(cx, bufs),
+-            None => Poll::Ready(Err(closed_err())),
++            None => Poll::Ready(Err(CLOSED_ERR)),
+         }
+     }
+ 
+@@ -999,7 +997,7 @@ impl Receiver {
      /// explicitly with [`Runtime::enter`](crate::runtime::Runtime::enter) function.
      pub fn from_owned_fd(owned_fd: OwnedFd) -> io::Result<Receiver> {
          if !is_pipe(owned_fd.as_fd())? {
@@ -327,7 +413,7 @@ index bb0fad9..5f15c6b 100644
          }
  
          let flags = get_file_flags(owned_fd.as_fd())?;
-@@ -974,7 +974,7 @@ impl Receiver {
+@@ -1007,7 +1005,7 @@ impl Receiver {
              set_nonblocking(owned_fd.as_fd(), flags)?;
              Receiver::from_owned_fd_unchecked(owned_fd)
          } else {
@@ -337,10 +423,10 @@ index bb0fad9..5f15c6b 100644
                  "not in O_RDONLY or O_RDWR access mode",
              ))
 diff --git a/src/net/unix/socket.rs b/src/net/unix/socket.rs
-index c603a15..b27600a 100644
+index 6e574e1..e571bc8 100644
 --- a/src/net/unix/socket.rs
 +++ b/src/net/unix/socket.rs
-@@ -170,7 +170,8 @@ impl UnixSocket {
+@@ -186,7 +186,8 @@ impl UnixSocket {
      /// [`new_datagram`]: `UnixSocket::new_datagram`
      pub fn listen(self, backlog: u32) -> io::Result<UnixListener> {
          if self.ty() == socket2::Type::DGRAM {
@@ -350,7 +436,7 @@ index c603a15..b27600a 100644
                  "listen cannot be called on a datagram socket",
              ));
          }
-@@ -200,7 +201,8 @@ impl UnixSocket {
+@@ -216,7 +217,8 @@ impl UnixSocket {
      /// [`new_datagram`]: `UnixSocket::new_datagram`
      pub async fn connect(self, path: impl AsRef<Path>) -> io::Result<UnixStream> {
          if self.ty() == socket2::Type::DGRAM {
@@ -360,14 +446,24 @@ index c603a15..b27600a 100644
                  "connect cannot be called on a datagram socket",
              ));
          }
-@@ -228,7 +230,8 @@ impl UnixSocket {
-     /// [`new_stream`]: `UnixSocket::new_stream`
+@@ -245,7 +247,8 @@ impl UnixSocket {
+     #[cfg(not(target_os = "emscripten"))]
      pub fn datagram(self) -> io::Result<UnixDatagram> {
          if self.ty() == socket2::Type::STREAM {
 -            return Err(io::Error::other(
 +            return Err(io::const_error!(
 +                io::ErrorKind::Other,
                  "datagram cannot be called on a stream socket",
+             ));
+         }
+@@ -272,7 +275,8 @@ impl UnixSocket {
+         let is_bound = self.inner.local_addr()?.as_pathname().is_some();
+         if is_bound {
+             // Too late: socket file already created
+-            return Err(io::Error::other(
++            return Err(io::const_error!(
++                io::ErrorKind::Other,
+                 "set_permissions cannot be called on a bound socket",
              ));
          }
 diff --git a/src/net/unix/split_owned.rs b/src/net/unix/split_owned.rs
@@ -395,7 +491,7 @@ index d1c6f93..9dd406e 100644
  
  pub(crate) fn split_owned(stream: UnixStream) -> (OwnedReadHalf, OwnedWriteHalf) {
 diff --git a/src/net/unix/stream.rs b/src/net/unix/stream.rs
-index 78a3f93..d73b612 100644
+index a687ed7..2d69476 100644
 --- a/src/net/unix/stream.rs
 +++ b/src/net/unix/stream.rs
 @@ -19,6 +19,7 @@ use std::os::unix::io::{AsFd, AsRawFd, BorrowedFd, FromRawFd, IntoRawFd, RawFd};
@@ -406,7 +502,7 @@ index 78a3f93..d73b612 100644
  use std::task::{Context, Poll};
  
  cfg_io_util! {
-@@ -1032,6 +1033,18 @@ impl UnixStream {
+@@ -1034,6 +1035,18 @@ impl UnixStream {
      pub fn into_split(self) -> (OwnedReadHalf, OwnedWriteHalf) {
          split_owned(self)
      }
@@ -426,7 +522,7 @@ index 78a3f93..d73b612 100644
  
  impl TryFrom<net::UnixStream> for UnixStream {
 diff --git a/src/net/unix/ucred.rs b/src/net/unix/ucred.rs
-index 8e2f28f..8449254 100644
+index bc16dcd..22825a2 100644
 --- a/src/net/unix/ucred.rs
 +++ b/src/net/unix/ucred.rs
 @@ -253,7 +253,7 @@ pub(crate) mod impl_freebsd {
@@ -447,8 +543,17 @@ index 8e2f28f..8449254 100644
                      io::ErrorKind::InvalidData,
                      "unexpected xucred version from LOCAL_PEERCRED",
                  ));
+@@ -415,7 +415,7 @@ pub(crate) mod impl_noproc {
+     use std::io;
+ 
+     pub(crate) fn get_peer_cred(_sock: &UnixStream) -> io::Result<super::UCred> {
+-        Err(io::Error::new(
++        Err(io::const_error!(
+             io::ErrorKind::Unsupported,
+             "SO_PEERCRED is not available on this target",
+         ))
 diff --git a/src/process/mod.rs b/src/process/mod.rs
-index 03f340b..91f263e 100644
+index 83e9df8..9ba8411 100644
 --- a/src/process/mod.rs
 +++ b/src/process/mod.rs
 @@ -1251,6 +1251,13 @@ impl Child {
@@ -466,10 +571,10 @@ index 03f340b..91f263e 100644
      ///
      /// This is equivalent to sending a `SIGKILL` on unix platforms
 diff --git a/src/process/unix/mod.rs b/src/process/unix/mod.rs
-index 501a5cd..58b0f8b 100644
+index b9e851d..515ba21 100644
 --- a/src/process/unix/mod.rs
 +++ b/src/process/unix/mod.rs
-@@ -157,7 +157,7 @@ impl Child {
+@@ -198,7 +198,7 @@ impl Child {
          }
      }
  
@@ -478,11 +583,46 @@ index 501a5cd..58b0f8b 100644
          match self {
              Self::SignalReaper(signal_reaper) => signal_reaper.inner_mut(),
              #[cfg(all(target_os = "linux", feature = "rt"))]
+@@ -288,14 +288,11 @@ where
+     Ok(fd)
+ }
+ 
+-#[cold]
+-fn closed_err() -> io::Error {
+-    io::Error::new(io::ErrorKind::BrokenPipe, "child stdin has been shut down")
+-}
++const CLOSED_ERR: io::Error = io::const_error!(io::ErrorKind::BrokenPipe, "child stdin has been shut down");
+ 
+ impl ChildStdin {
+     pub(super) fn into_owned_fd(self) -> io::Result<OwnedFd> {
+-        let inner = self.inner.ok_or_else(closed_err)?;
++        let inner = self.inner.ok_or(CLOSED_ERR)?;
+         convert_to_blocking_file(inner).map(OwnedFd::from)
+     }
+ 
+@@ -338,7 +335,7 @@ impl AsyncWrite for ChildStdin {
+     ) -> Poll<io::Result<usize>> {
+         match self.inner.as_ref() {
+             Some(inner) => inner.poll_write(cx, buf),
+-            None => Poll::Ready(Err(closed_err())),
++            None => Poll::Ready(Err(CLOSED_ERR)),
+         }
+     }
+ 
+@@ -358,7 +355,7 @@ impl AsyncWrite for ChildStdin {
+     ) -> Poll<Result<usize, io::Error>> {
+         match self.inner.as_ref() {
+             Some(inner) => inner.poll_write_vectored(cx, bufs),
+-            None => Poll::Ready(Err(closed_err())),
++            None => Poll::Ready(Err(CLOSED_ERR)),
+         }
+     }
+ 
 diff --git a/src/process/unix/orphan.rs b/src/process/unix/orphan.rs
-index 63496f0..8f697b4 100644
+index cdd9592..f13cd52 100644
 --- a/src/process/unix/orphan.rs
 +++ b/src/process/unix/orphan.rs
-@@ -195,7 +195,7 @@ pub(crate) mod test {
+@@ -211,7 +211,7 @@ pub(crate) mod test {
                  if self.return_err {
                      Ok(Some(ExitStatus::from_raw(0)))
                  } else {
@@ -491,8 +631,52 @@ index 63496f0..8f697b4 100644
                  }
              } else {
                  Ok(None)
+diff --git a/src/process/windows.rs b/src/process/windows.rs
+index 0354783..0650138 100644
+--- a/src/process/windows.rs
++++ b/src/process/windows.rs
+@@ -206,18 +206,15 @@ impl From<ChildStdio> for ChildStdin {
+     }
+ }
+ 
+-#[cold]
+-fn closed_err() -> io::Error {
+-    io::Error::new(io::ErrorKind::BrokenPipe, "child stdin has been shut down")
+-}
++const CLOSED_ERR: io::Error = io::const_error!(io::ErrorKind::BrokenPipe, "child stdin has been shut down")
+ 
+ impl ChildStdin {
+     pub(super) fn into_stdio(self) -> io::Result<Stdio> {
+-        self.inner.ok_or_else(closed_err)?.into_stdio()
++        self.inner.ok_or(CLOSED_ERR)?.into_stdio()
+     }
+ 
+     pub(super) fn into_owned_handle(self) -> io::Result<OwnedHandle> {
+-        self.inner.ok_or_else(closed_err)?.into_owned_handle()
++        self.inner.ok_or(CLOSED_ERR)?.into_owned_handle()
+     }
+ }
+ 
+@@ -239,7 +236,7 @@ impl AsyncWrite for ChildStdin {
+     ) -> Poll<io::Result<usize>> {
+         match self.inner.as_mut() {
+             Some(inner) => Pin::new(inner).poll_write(cx, buf),
+-            None => Poll::Ready(Err(closed_err())),
++            None => Poll::Ready(Err(CLOSED_ERR)),
+         }
+     }
+ 
+@@ -250,7 +247,7 @@ impl AsyncWrite for ChildStdin {
+     ) -> Poll<io::Result<usize>> {
+         match self.inner.as_mut() {
+             Some(inner) => Pin::new(inner).poll_write_vectored(cx, bufs),
+-            None => Poll::Ready(Err(closed_err())),
++            None => Poll::Ready(Err(CLOSED_ERR)),
+         }
+     }
+ 
 diff --git a/src/runtime/blocking/pool.rs b/src/runtime/blocking/pool.rs
-index e578589..78b3dc4 100644
+index 6dbe0c6..5994770 100644
 --- a/src/runtime/blocking/pool.rs
 +++ b/src/runtime/blocking/pool.rs
 @@ -201,7 +201,7 @@ pub(crate) enum SpawnError {
@@ -535,7 +719,7 @@ index 3082ecc..e9b15c3 100644
 -}
 +const GONE: io::Error = io::const_error!(io::ErrorKind::Other, crate::util::error::RUNTIME_SHUTTING_DOWN_ERROR);
 diff --git a/src/runtime/io/registration_set.rs b/src/runtime/io/registration_set.rs
-index 5ee6a96..3af9805 100644
+index 443609d..cbfe582 100644
 --- a/src/runtime/io/registration_set.rs
 +++ b/src/runtime/io/registration_set.rs
 @@ -55,7 +55,8 @@ impl RegistrationSet {
@@ -549,7 +733,7 @@ index 5ee6a96..3af9805 100644
              ));
          }
 diff --git a/src/runtime/signal/mod.rs b/src/runtime/signal/mod.rs
-index 3f6433b..fd60ec8 100644
+index 3de3b52..e854db2 100644
 --- a/src/runtime/signal/mod.rs
 +++ b/src/runtime/signal/mod.rs
 @@ -134,7 +134,7 @@ impl Handle {
@@ -561,12 +745,31 @@ index 3f6433b..fd60ec8 100644
          }
      }
  }
+diff --git a/src/runtime/task/error.rs b/src/runtime/task/error.rs
+index 6446800..4061091 100644
+--- a/src/runtime/task/error.rs
++++ b/src/runtime/task/error.rs
+@@ -170,10 +170,10 @@ impl std::error::Error for JoinError {}
+ 
+ impl From<JoinError> for io::Error {
+     fn from(src: JoinError) -> io::Error {
+-        io::Error::other(match src.repr {
+-            Repr::Cancelled => "task was cancelled",
+-            Repr::Panic(_) => "task panicked",
+-        })
++        match src.repr {
++            Repr::Cancelled => io::const_error!(io::ErrorKind::Other, "task was cancelled"),
++            Repr::Panic(_) => io::const_error!(io::ErrorKind::Other, "task panicked"),
++        }
+     }
+ }
+ 
 diff --git a/src/signal/unix.rs b/src/signal/unix.rs
-index d605086..4c41a59 100644
+index 9acfb09..99e60ec 100644
 --- a/src/signal/unix.rs
 +++ b/src/signal/unix.rs
-@@ -277,7 +277,7 @@ fn signal_enable(signal: SignalKind, handle: &Handle) -> io::Result<()> {
-     let globals = globals();
+@@ -278,7 +278,7 @@ fn signal_enable(signal: SignalKind, handle: &Handle) -> io::Result<()> {
+     let globals = globals()?;
      let siginfo = match globals.storage().get(signal as EventId) {
          Some(slot) => slot,
 -        None => return Err(io::Error::other("signal too large")),
@@ -574,8 +777,19 @@ index d605086..4c41a59 100644
      };
  
      siginfo
+@@ -289,8 +289,8 @@ fn signal_enable(signal: SignalKind, handle: &Handle) -> io::Result<()> {
+                 .map_err(|e| e.raw_os_error())
+         })
+         .map_err(|e| {
+-            e.map_or_else(
+-                || Error::other("registering signal handler failed"),
++            e.map_or(
++                io::const_error!(io::ErrorKind::Other, "registering signal handler failed"),
+                 Error::from_raw_os_error,
+             )
+         })
 diff --git a/src/sync/batch_semaphore.rs b/src/sync/batch_semaphore.rs
-index a9262fa..154ae43 100644
+index 9c18e49..d91889e 100644
 --- a/src/sync/batch_semaphore.rs
 +++ b/src/sync/batch_semaphore.rs
 @@ -68,7 +68,7 @@ pub enum TryAcquireError {
@@ -596,7 +810,7 @@ index a9262fa..154ae43 100644
          &self,
          cx: &mut Context<'_>,
          num_permits: usize,
-@@ -526,6 +526,7 @@ impl Semaphore {
+@@ -532,6 +532,7 @@ impl Semaphore {
  
          #[cfg(all(tokio_unstable, feature = "tracing"))]
          let sub_permits = acquired;
@@ -604,7 +818,7 @@ index a9262fa..154ae43 100644
          let (should_remove, _assigned) = node.assign_permits(&mut acquired);
  
          // The tracing events are emitted only once the permits have been
-@@ -565,6 +566,11 @@ impl Semaphore {
+@@ -571,6 +572,11 @@ impl Semaphore {
  
          // If the waiter is not already in the wait queue, enqueue it.
          if !was_queued {
@@ -616,7 +830,7 @@ index a9262fa..154ae43 100644
              let node = unsafe {
                  let node = Pin::into_inner_unchecked(node) as *mut _;
                  NonNull::new_unchecked(node)
-@@ -650,7 +656,7 @@ impl Future for Acquire<'_> {
+@@ -656,7 +662,7 @@ impl Future for Acquire<'_> {
  
          let (node, semaphore, needed, queued) = self.project();
  
@@ -625,7 +839,7 @@ index a9262fa..154ae43 100644
              Poll::Pending => Poll::Pending,
              Poll::Ready(r) => {
                  r?;
-@@ -753,6 +759,14 @@ impl<'a> Acquire<'a> {
+@@ -759,6 +765,14 @@ impl<'a> Acquire<'a> {
              )
          }
      }
@@ -735,7 +949,7 @@ index 8a64642..fb16584 100644
      where
          T: Clone,
 diff --git a/src/sync/semaphore.rs b/src/sync/semaphore.rs
-index 1afe523..f4390f2 100644
+index c01dda6..c5a7312 100644
 --- a/src/sync/semaphore.rs
 +++ b/src/sync/semaphore.rs
 @@ -440,8 +440,8 @@ pub struct Semaphore {
@@ -761,10 +975,10 @@ index 1afe523..f4390f2 100644
  
  impl<'a> SemaphorePermit<'a> {
 diff --git a/src/util/linked_list.rs b/src/util/linked_list.rs
-index 602526a..e868dd0 100644
+index 55aba4e..8087323 100644
 --- a/src/util/linked_list.rs
 +++ b/src/util/linked_list.rs
-@@ -189,6 +189,16 @@ impl<L: Link> LinkedList<L> {
+@@ -187,6 +187,16 @@ impl<L: Link> LinkedList<L> {
          true
      }
  
