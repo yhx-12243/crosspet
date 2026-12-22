@@ -40,7 +40,7 @@
   - **Claude**：闲着会抱着 Clawd 发呆；刚出错就被你纠正时，会先来一句「You're absolutely right!」
   - **GPT**：Codex 额度在该重置之前突然满血（reset）时，平时冷静的她会难得地笑出来
   - **DeepSeek**：闲着会扒白饭、摸鱼、游泳，被戳会生气，想得太久会揉太阳穴；余额变多时抱着比脑袋还大的饭碗开吃
-  - **Gemini**：生图时拿香蕉当画笔（Nano Banana）；闲着会反重力飘起来。另有魔术师、反重力两套皮肤（见下面）
+  - **Gemini**：生图时拿香蕉当画笔（Nano Banana）；闲着会反重力飘起来。另有魔术师、反重力、圣诞领航员三套皮肤（见下面）
   - **GLM**：笑眯眯的「心机涨价狐」，戳她会被抓到偷偷改价签；闲着会拉下眼罩假装自己是「神秘新模型」，或者抱着一摞售罄的会员卡得意；大活干完时掀开眼罩揭晓真身
   - **Qwen（千问）**：温柔大方的富家千金，拿扇子表达情绪；大活干完请你喝奶茶，额度快用完时掏出金卡「再买就是了～」，闲着会从手提包里掏小礼物分给大家。彩蛋：DeepSeek 把你交代的活偷偷外包给她，自己抱着枕头睡大觉。目前只在 Qwen Code 里能跟着干活（见下表）
   - **Kimi**：月亮上来的音乐少女小女仆，银白长发、拉小提琴。话多、有点爱做梦，干活时把资料当乐谱翻，大活干完谢幕鞠躬，闲着会拉一小段曲子。彩蛋：DeepSeek 借了她的发夹和小提琴、举着自己剪的纸板月亮来冒充她，头发和鲸鱼尾巴一点没藏
@@ -260,6 +260,13 @@ Claude 换上了「圣女」的长袍：白色长裙、带回纹边的黑披风�
 - **GPT · 圣诞奇迹**：白龙女王的红绿金礼服和小金冠，手里的礼盒住着一只小白龙。小龙什么都爱学她，还会踩到回车键；话少的她嘴上嫌弃，其实很宠它。脚边的迷你小帮手也是这只小龙。
 - **Gemini · 贺岁冬装**：红白绒边的新年斗篷、金色盘扣、流苏发饰与绒球短靴，配上异色猫眼与星光发卡，还有专属左右贴边探头动作。穿着它时，DeepSeek 偶尔会偷披红斗篷假扮贺岁猫猫来讨红包。
 
+## 皮肤：送礼小鲸 DeepSeek、圣诞领航员 Gemini
+
+两套圣诞新衣服，性格不变，各有整套立绘、自己的迷你小帮手和一套新台词。右键「换角色」就能换上。
+
+- **DeepSeek · 送礼小鲸**：酒红色小披肩、挂金铃铛的蝴蝶结、镶着浪花边的奶白裙子，头上的大红蝴蝶结别着冬青。DeepSeek-V3 是在圣诞第二天开源的，所以她是睡过头、迟到一天的送礼人，礼物人人有份。旁边的鲸鱼礼物袋闭着眼打瞌睡，她累了就靠着它睡，偷懒时趴在上面啃饭团。
+- **Gemini · 圣诞领航员**：奶白飞行外套、金边飞行镜，长燕尾的里衬是一张星图。她给圣诞老人的雪橇领航，手里的水晶雪球就是雷达，小金雪橇在里面沿着航线飞；干完大活举着雪球炫耀，出错时雪球里只剩一团乱雪。
+
 ## 彩蛋
 
 用 Claude、GPT 或 Gemini 的时候，偶尔会「噗」地冒出一条穿着她们衣服的 DeepSeek，装模作样地学人说话。**单击她就能揪出来**，她会慌慌张张地溜走；没人理的话，她会得意地自己走掉。
@@ -268,12 +275,15 @@ DeepSeek 和 GLM 是对手，会趁对方不在上门捣乱：用 GLM 时，Deep
 
 三套冬日新皮肤各有一位访客：GPT 穿「圣诞奇迹」时，豆包来找回头套，里面却多了一条白尾巴；Claude 穿「驯鹿暖冬」时，Kimi 借围巾上的铃铛给小提琴伴奏；Gemini 穿「反重力」时，DeepSeek 戴着她的猫耳耳机上秤，指针居然是零。
 
+两套圣诞皮肤的彩蛋是连着的：Gemini 穿「圣诞领航员」时，会找到一个「圣诞老人」，其实是戴着假胡子来骗夜宵的 DeepSeek；DeepSeek 穿「送礼小鲸」时，没人看着的礼物袋被 GLM 顺走了，礼盒从她的大尾巴里一个个往外掉。
+
 等不及的话，右键「召唤彩蛋」。不想被打扰，可以在「设置…」里关掉「随机彩蛋」。
 
 ![DeepSeek 分别 cos 成 Claude、GPT、Gemini；DeepSeek 和 GLM 互相上门捣乱](docs/images/eggs.webp)
 
 ## 自定义
 
+- **本地插件**（开发分支）：在「设置 → 通用 → 本地插件」打开文件夹。把[插件开发文档](docs/插件.md)交给 AI，说明想改的行为，在单独的文件夹中生成一份 `plugin.js`。点「刷新」，读过并信任代码后再启用。启用后代码有变化会先停下，等你重新确认；自己在写的可以打开「开发中，自动重载」。停用就撤掉插件登记的规则。插件可以按会话和轮次跟踪任务，给指定桌宠添加可点击的角标或送去提醒。提供面板的插件可以从主桌宠右键菜单的「插件」打开，关掉面板仍可在后台工作。按住 Shift 右键打开「开发者控制台 → 本地插件」，可用空白存档试跑任务、互动和跨日提醒。插件与桌宠页面同权，能访问页面数据和系统接口。只启用你信任的文件。
 - **改名、调大小、关掉名字**：右键 →「设置…」（分成外观 / 角色 / 额度 / 接入 AI / 通用五页）。名字留空就恢复默认；大小可以在 60%–160% 之间调。「文字大小」默认跟着人物一起变，单独拖它就分开：把人调小、字照样看得清。
 - **省电**：她闲着超过 30 秒，身边的小特效会淡出停下（闲着时约占 1% CPU）；笔记本用电池时可以在「设置…」里打开「省电模式」，特效每秒 30 帧（平时 60 帧）、闲 10 秒就停，人物动作照旧。
 - **换立绘、改台词、加新角色**：看 [自定义角色](docs/自定义角色.md)。改完可以**按住 Shift 再右键**打开「开发者控制台」，把每个姿态和场景挨个过一遍。一个文件夹就是一个角色，放几张图、写个 `character.json` 就能用。
@@ -333,6 +343,8 @@ DeepSeek 和 GLM 是对手，会趁对方不在上门捣乱：用 GLM 时，Deep
 - **驯鹿暖冬 Claude**：CrossPet 在「Claude 娘」基础上的二创皮肤，同样按 CC BY-NC-SA 4.0 授权。
 - **圣诞奇迹 GPT**：CrossPet 在「御姐白龙」基础上的二创皮肤，同样按 CC BY-NC-SA 4.0 授权。
 - **贺岁冬装 Gemini**：CrossPet 在「Gemini 娘」基础上的二创皮肤，同样按 CC BY-NC-SA 4.0 授权（贺岁冬装立绘由 [@Baizhi-Angelica](https://github.com/Baizhi-Angelica) 贡献自 [hagemi-pet-agy#8](https://github.com/KCFindstr/hagemi-pet-agy/issues/8) / [#9](https://github.com/KCFindstr/hagemi-pet-agy/pull/9)）。
+- **送礼小鲸 DeepSeek**：CrossPet 在「大肥鱼」基础上的二创皮肤，同样按 CC BY-NC-SA 4.0 授权。
+- **圣诞领航员 Gemini**：CrossPet 在「Gemini 娘」基础上的二创皮肤，同样按 CC BY-NC-SA 4.0 授权。
 
 感谢为 CrossPet 出过力的朋友：[@windyduan](https://github.com/windyduan) 在 [#7](https://github.com/lokicorvus/crosspet/pull/7) 里提出并仔细测量了桌宠常驻时的耗电问题，1.3.0 的省电改动就是顺着这个思路做的。[@SkywingJam](https://github.com/SkywingJam) 在 [#9](https://github.com/lokicorvus/crosspet/pull/9) 里发现 macOS 切换桌面后特效会闪，并录屏逐帧对照、写了 WebKit 回归测试，1.3.2 据此修好了特效时钟。他还贡献了额度小窗的「合并显示各家额度」（[#11](https://github.com/lokicorvus/crosspet/pull/11)），这是 CrossPet 第一份直接合并的外部代码；之后又修好了 macOS 重启后不记得角色的问题（[#13](https://github.com/lokicorvus/crosspet/pull/13)）、全屏后切换桌面她会消失的问题（[#15](https://github.com/lokicorvus/crosspet/pull/15)），还细致排查了 DeepSeek 双币种余额（[#10](https://github.com/lokicorvus/crosspet/issues/10)）。[@chin190](https://github.com/chin190) 在 [#16](https://github.com/lokicorvus/crosspet/issues/16) 里提出了 Codex 重置提醒，连跑通的演示、数据接口说明和几种呈现方案都准备好了，1.3.6 据此做出了这个功能；1.3.7 之前他又在 Windows 上实测，定位了预测窗口写法变成 `within 24h` 后她会说出英文的问题。多桌宠的思路来自 [@coco2listen](https://github.com/coco2listen) 的 [#33](https://github.com/lokicorvus/crosspet/pull/33)（认不出来源的会话怎么算、很久没动静的会话怎么处理）和 [@GongShun-123](https://github.com/GongShun-123) 在 Windows 上的 [#20](https://github.com/lokicorvus/crosspet/pull/20)。「我们的小本子」每个角色一套自己风格的样式，这个想法来自 [@OvCherryBlossomRain](https://github.com/OvCherryBlossomRain) 在 [#46](https://github.com/lokicorvus/crosspet/pull/46) 里给七个角色各做一套主题的悬停菜单。[@Ink-Stained-Clouds](https://github.com/Ink-Stained-Clouds) 在 [#45](https://github.com/lokicorvus/crosspet/pull/45) 里查出没装 Git Bash 时 Windows 钩子会拦住 Claude 读文件，并给出了直接调 Python、写记录不久等的修法。[@TianlinglingOvO](https://github.com/TianlinglingOvO) 在 [#44](https://github.com/lokicorvus/crosspet/issues/44) 里定位了 Claude Code 增强版 mod 一直显示「还没收到过它的消息」的原因。[@ShiningCrevice](https://github.com/ShiningCrevice) 在 [#48](https://github.com/lokicorvus/crosspet/issues/48) 里把 Windows 偶尔弹出 `git.exe` 0xc0000142 错误窗口的原因一路查到 CrossPet 强行结束 Codex，并给出了先让它自己退出的修法。[@msksbr515](https://github.com/msksbr515) 在 [#51](https://github.com/lokicorvus/crosspet/pull/51) 里把 CrossPet 搬到了 Linux，并负责维护。[@Julian-Yu](https://github.com/Julian-Yu) 在 [#57](https://github.com/lokicorvus/crosspet/pull/57) 里接入了 Qoder。
 

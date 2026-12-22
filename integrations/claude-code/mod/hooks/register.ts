@@ -57,27 +57,47 @@ function characterForUrl(url: string): string | undefined {
   if (u.includes('minimax')) return 'minimax'   // api.minimaxi.com、api.minimax.io 的 Anthropic 兼容接口
   return undefined
 }
-function characterForModel(model: string): string | undefined {
-  const m = model.toLowerCase()
-  if (/glm|zhipu|chatglm|z\.ai|zai-/.test(m)) return 'glm'
-  // 和 crosspet-hook.py 的 character_for_model 同一个顺序
-  if (/qwen|dashscope|bailian|tongyi/.test(m)) return 'qwen'
-  if (/kimi|moonshot|k3/.test(m)) return 'kimi'
-  if (m.includes('doubao')) return 'doubao'
-  if (m.includes('minimax') || m.startsWith('abab')) return 'minimax'
-  if (m.includes('grok')) return 'grok'
-  if (m.includes('deepseek')) return 'deepseek'
-  if (/claude|anthropic|opus|sonnet|haiku/.test(m)) return 'claude'
-  if (m.includes('gemini')) return 'gemini'
-  if (/^(gpt|o[1-9]|codex|chatgpt)/.test(m) || m.includes('openai')) return 'gpt'
+// >>> model-map.json 生成的，别手改；改 integrations/model-map.json 再跑 tools/sync_ai_maps.py >>>
+function modelRules(m: string): string | undefined {
+  if (['glm', 'zhipu', 'chatglm', 'z.ai', 'zai-'].some(k => m.includes(k))) return 'glm'
+  if (['qwen', 'dashscope', 'bailian', 'tongyi'].some(k => m.includes(k)) || ['coder-model'].includes(m)) return 'qwen'
+  if (['kimi', 'moonshot'].some(k => m.includes(k)) || ['k3'].some(k => m.startsWith(k))) return 'kimi'
+  if (['doubao'].some(k => m.includes(k))) return 'doubao'
+  if (['minimax'].some(k => m.includes(k)) || ['abab'].some(k => m.startsWith(k))) return 'minimax'
+  if (['grok'].some(k => m.includes(k))) return 'grok'
+  if (['deepseek'].some(k => m.includes(k))) return 'deepseek'
+  if (['claude', 'anthropic', 'opus', 'sonnet', 'haiku'].some(k => m.includes(k))) return 'claude'
+  if (['gemini'].some(k => m.includes(k))) return 'gemini'
+  if (['openai'].some(k => m.includes(k)) || ['gpt', 'o1', 'o3', 'o4', 'codex', 'chatgpt'].some(k => m.startsWith(k)) || /^o[1-9]/.test(m)) return 'gpt'
   return undefined
+}
+// <<< model-map.json <<<
+// 用户自己指定的：数据目录里的 model-characters.json，{"模型名里的一段": "角色 id"}，先于内置规则；中了好几条时字最长的算。更新不会动这个文件
+// 手写的文件，写成什么样都不能影响接入：有问题就照内置规则。角色 id 要和 characters 里的文件夹名一字不差
+async function characterForModel($: EngineInterface, model: string): Promise<string | undefined> {
+  const m = model.toLowerCase()
+  try {
+    const root = await $.env.get('CROSSPET_DATA_DIR') || `${await getHome($)}/Library/Application Support/CrossPet`
+    const chars = `${root}/characters`
+    const text = await $.fs.read(`${root}/model-characters.json`)
+    const mine: unknown = text.length <= 65536 ? JSON.parse(text.replace(/^\uFEFF/, '')) : null
+    if (mine && typeof mine === 'object' && !Array.isArray(mine)) {
+      const hits = Object.entries(mine).filter(([k, c]) => k && m.includes(k.toLowerCase()) && typeof c === 'string')
+        .sort(([a], [b]) => b.length - a.length || (a < b ? -1 : 1))
+      const folders = hits.length ? (await $.fs.list(chars)).map(f => f.name) : []
+      for (const [, cid] of hits) {
+        if (typeof cid === 'string' && folders.includes(cid) && cid !== 'current' && !cid.includes('@') && await $.fs.exists(`${chars}/${cid}/character.json`)) return cid
+      }
+    }
+  } catch {}
+  return modelRules(m)
 }
 // 会话 id → 正在演的角色（还没看到模型时是 Claude）
 const actors = new Map<string, string>()
 async function noteModel($: EngineInterface, model: string): Promise<void> {
   if (!model) return
   const sid = await $.session.id()
-  let who = characterForModel(model) ?? characterForUrl((await $.env.get('ANTHROPIC_BASE_URL')) ?? '') ?? ID
+  const who = await characterForModel($, model) ?? characterForUrl((await $.env.get('ANTHROPIC_BASE_URL')) ?? '') ?? ID
   const old = actors.get(sid)
   if (old === who) return
   actors.set(sid, who)
@@ -104,34 +124,56 @@ async function clientOf($: EngineInterface): Promise<string> {
 
 // 写状态；同时按会话另外记一份 <角色>-sessions.json（{会话id: {pose, event, ts, client}}），
 // 同时开着好几个会话在干活时，桌宠演「手忙脚乱」，每个会话一张小卡片
-type State = { pose: string; event: string; tool: string; ts: number }
-async function setState($: EngineInterface, state: State): Promise<void> {
+type State = { pose: string; event: string; tool: string; ts: number; child?: boolean }
+// 同一毫秒派出多个子任务时，插件要能按事件时间区分它们。最近 5 秒的记录由 crosspetd 合并。
+let lastPhaseTs = 0
+function notePhase(event: string, at: number) {
+  lastPhaseTs = Math.max(at, lastPhaseTs + 0.001)
+  return { event, ts: lastPhaseTs }
+}
+// 子任务只往已有会话卡追加事件，不能把已经结束的主对话改回工作中。
+async function noteSubagent($: EngineInterface, event: string): Promise<void> {
+  const sid = await $.session.id()
+  const phase = notePhase(event, Date.now() / 1000)
+  await relay($, 'session/update', { who: actors.get(sid) ?? ID, sid, phase, client: await clientOf($) })
+}
+async function setState($: EngineInterface, state: State, phaseEvent = state.event): Promise<void> {
   await write($, 'seen-claude-mod', Math.floor(Date.now() / 1000)).catch(() => {})   // 心跳：最近一次收到消息。写数字：write 会 JSON.stringify，传字符串会多一层引号（#44）
   let sid = ''
   try { sid = await $.session.id() } catch {}
   const who = actors.get(sid) ?? ID
   const client = await clientOf($)
-  await write($, `${who}-state.json`, state)
+  const phase = phaseEvent === 'PreCompact' || phaseEvent === 'PostCompact' ? notePhase(phaseEvent, state.ts) : undefined
+  const attributed = { ...state, originClient: client, source: "claude-mod", session: sid, ...(phase ? { recent: [phase] } : {}) }
+  await write($, `${who}-state.json`, attributed)
   // 另外按客户端写一份 <角色>@<客户端>-state.json（多桌宠时额外那只读它）：不管桌宠开没开多桌宠都写，mod 不知道设置。
   // 主文件已经写好了，这份写不了就算了，不能因为它让 Claude 的事件报错
-  await write($, `${who}@${client}-state.json`, { ...state, client }).catch(() => {})
+  await write($, `${who}@${client}-state.json`, { ...attributed, client }).catch(() => {})
   ledger($, state.event, state.tool, sid, 'shown', `${who} ${state.pose}`)   // 不等它写完：记录不该拖慢状态更新
-  await updateSession($, who, sid, state, client)
+  await updateSession($, who, sid, attributed, client)
 }
 const BIG_JOB_TOOLS = 8
 
 type Limit = { kind: string; percentUsed: number; resetsAt?: string }
 
-function poseForTool(tool: string): string {
-  const t = tool.toLowerCase()
-  if (t === 'askuserquestion') return 'asking'  // 停下来问你问题、让你选选项
-  if (/image_gen|imagegen|generate_image|draw|paint/.test(t)) return 'drawing'
-  if (/read|grep|glob|list|view|cat/.test(t)) return 'reading'
-  if (/write|edit|patch|replace|create/.test(t)) return 'writing'
-  if (/web|fetch|browse|search|http/.test(t)) return 'searching'
-  if (/agent|task|subagent|delegate/.test(t)) return 'delegating'
+// >>> pose-map.json 生成的，别手改；改 integrations/pose-map.json 再跑 tools/sync_ai_maps.py >>>
+function poseRules(t: string): string {
+  if (['askuserquestion', 'request_user_input', 'functions.request_user_input', 'ask_user_question', 'ask_user', 'ask_question', 'clarify', 'request_user_input_async', 'functions.request_user_input_async'].includes(t)) return 'asking'
+  if (['image_gen', 'imagegen', 'generate_image', 'video_gen', 'draw', 'paint'].some(k => t.includes(k))) return 'drawing'
+  if (['image_synthesize', 'gen_videos', 'submit_video_generation', 'batch_image_to_video', 'batch_text_to_video'].includes(t)) return 'drawing'
+  if (['_understand'].some(k => t.endsWith(k)) || ['workspace_semantic_search', 'code_review'].includes(t)) return 'reading'
+  if (['assignment_'].some(k => t.startsWith(k))) return 'delegating'
+  if (['search_files', 'session_search', 'read_terminal', 'vision_analyze'].includes(t)) return 'reading'
+  if (['view_image'].some(k => t.includes(k)) || ['find_by_name', 'zoom_image', 'ls'].includes(t)) return 'reading'
+  if (['browser'].some(k => t.startsWith(k)) || ['read_url_content'].includes(t)) return 'searching'
+  if (['read', 'grep', 'glob', 'list', 'view', 'cat'].some(k => t.includes(k))) return 'reading'
+  if (['write', 'edit', 'patch', 'replace', 'create'].some(k => t.includes(k))) return 'writing'
+  if (['web', 'fetch', 'browse', 'search', 'http'].some(k => t.includes(k))) return 'searching'
+  if (['agent', 'task', 'subagent', 'delegate'].some(k => t.includes(k))) return 'delegating'
   return 'running'
 }
+// <<< pose-map.json <<<
+const poseForTool = (tool: string) => poseRules(tool.toLowerCase())
 
 // 各窗口显示「剩余」百分比，只给剩得最少的那个标重置时间
 function quotaOf(limits: Limit[]) {
@@ -185,15 +227,17 @@ export const register: Register = on => {
 
   on('tool.call', async ($, e, next) => {
     tools += 1
-    await setState($, { pose: poseForTool(e.tool), event: 'PreToolUse', tool: e.tool, ts: Date.now() / 1000 })
+    const child = e.agentId ? { child: true } : {}
+    await setState($, { pose: poseForTool(e.tool), event: 'PreToolUse', tool: e.tool, ts: Date.now() / 1000, ...child })
     const r = await next(e)
     const failed = 'deny' in r && r.deny !== undefined ? true : r.isError === true
-    await setState($, { pose: failed ? 'oops' : 'thinking', event: 'PostToolUse', tool: e.tool, ts: Date.now() / 1000 })
+    await setState($, { pose: failed ? 'oops' : 'thinking', event: 'PostToolUse', tool: e.tool, ts: Date.now() / 1000, ...child })
     return r
   })
 
   on('turn.complete', async ($, e, next) => {
     const r = await next(e)
+    if (e.agentId) return r   // 子任务也会走到这：主对话还没完，不能演「做完了」、不能清工具数
     const pose =
       e.reason === 'answer' ? (tools >= BIG_JOB_TOOLS ? 'proud' : 'happy') : e.reason === 'aborted' ? 'surprised' : 'oops'
     tools = 0
@@ -210,6 +254,15 @@ export const register: Register = on => {
     return next(e)
   })
 
+  on('classic.SubagentStart', async ($, e, next) => {
+    await noteSubagent($, 'SubagentStart').catch(() => {})
+    return next(e)
+  })
+  on('classic.SubagentStop', async ($, e, next) => {
+    await noteSubagent($, 'SubagentStop').catch(() => {})
+    return next(e)
+  })
+
   // 压缩上下文（/compact 或自动）：只管主对话，后台预先压缩（precompute）和子任务的不算
   on('session.compact', async ($, e, next) => {
     const shown = (e.trigger === 'manual' || e.trigger === 'auto') && !e.agentId
@@ -218,7 +271,7 @@ export const register: Register = on => {
     // 自动压缩发生在一轮中途，压完接着干活；手动 /compact 压完这一轮就结束了，后面不会再有 Stop，得自己收尾
     if (shown) await setState($, e.trigger === 'manual'
       ? { pose: 'happy', event: 'Stop', tool: '', ts: Date.now() / 1000 }
-      : { pose: 'thinking', event: 'PostCompact', tool: '', ts: Date.now() / 1000 })
+      : { pose: 'thinking', event: 'PostCompact', tool: '', ts: Date.now() / 1000 }, 'PostCompact')
     return r
   })
 

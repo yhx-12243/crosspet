@@ -4,15 +4,15 @@
 
 // [角色 id, 域名（本身或子域名都算）]
 const SITES = [
-	['gpt', ['chatgpt.com', 'chat.openai.com', 'platform.openai.com', 'sora.com']],
+	['gpt', ['chatgpt.com', 'openai.com']],
 	['claude', ['claude.ai', 'console.anthropic.com', 'platform.claude.com']],
 	['gemini', ['gemini.google.com', 'aistudio.google.com']],
-	['deepseek', ['chat.deepseek.com', 'platform.deepseek.com']],
-	['kimi', ['kimi.com', 'kimi.moonshot.cn', 'platform.moonshot.cn', 'platform.moonshot.ai']],
+	['deepseek', ['deepseek.com']],
+	['kimi', ['kimi.com', 'moonshot.cn', 'moonshot.ai']],
 	['doubao', ['doubao.com', 'console.volcengine.com/ark']],
-	['glm', ['chatglm.cn', 'chat.z.ai', 'z.ai', 'bigmodel.cn']],
+	['glm', ['chatglm.cn', 'z.ai', 'bigmodel.cn']],
 	['grok', ['grok.com', 'x.com/i/grok', 'console.x.ai']],
-	['qwen', ['chat.qwen.ai', 'qwen.ai', 'tongyi.aliyun.com', 'qianwen.com', 'www.qianwen.com', 'bailian.console.aliyun.com']],
+	['qwen', ['qwen.ai', 'tongyi.aliyun.com', 'qianwen.com', 'bailian.console.aliyun.com']],
 	['minimax', ['minimax.cn', 'minimax.io']],
 ];
 

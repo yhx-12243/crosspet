@@ -8,7 +8,7 @@ extension App {
     // 每 3 小时（和电脑醒来时）查一次 GitHub 上最新的 Release（只读公开的版本号，不发送任何数据）。
     // 自己 fork 的话改这里的仓库名。
     // 完整版本号（测试版带后缀，如 1.2.5-beta.1）存在自定义字段里；CFBundleShortVersionString 按苹果要求只放数字部分
-    var currentVersion: String { "1.4.4+2" }
+    var currentVersion: String { "1.4.4+3" }
 
     /// 语义化版本比较：先比 主.次.补丁；一样时正式版比测试版新（1.2.4 < 1.2.5-beta.1 < 1.2.5-beta.2 < 1.2.5）
     static func isNewer(_ tag: String, than current: String) -> Bool {
@@ -183,6 +183,7 @@ extension App {
         ready = true
         js("restoreFriendship(\(savedFriendshipJSON()))")   // 在 init（loadCharacters 里）之前：init 发给设置页的友谊行就是并好的
         js("restoreNotebook(\(savedNotebookJSON()))")       // 小本子同上（init 完页面看要不要补算）
+        js(restorePluginsCode())   // 插件启用名单和数据同上，要在 init 建插件管理器之前
         loadCharacters()
         // 恢复上次的角色（和 Windows 一致：先恢复，再让下面的「跟随前台」按前台程序覆盖）。
         // 没存过 / 那个角色已经不在了：保持 init() 里选的第一个。quiet：不演登场招呼

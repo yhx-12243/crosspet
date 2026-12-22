@@ -219,7 +219,7 @@ index 2f10a1e..e8794fa 100644
  
  /// Displays a duration in ISO 8601 form, such as `PT30S` or `PT1.5S`.
 diff --git a/crates/rmcp/src/transport/streamable_http_server/session.rs b/crates/rmcp/src/transport/streamable_http_server/session.rs
-index 01ebf13..7ca2c94 100644
+index afca115..0cd3c83 100644
 --- a/crates/rmcp/src/transport/streamable_http_server/session.rs
 +++ b/crates/rmcp/src/transport/streamable_http_server/session.rs
 @@ -30,8 +30,6 @@ use crate::{
@@ -231,7 +231,7 @@ index 01ebf13..7ca2c94 100644
  pub mod store;
  
  pub use store::{
-@@ -172,9 +170,4 @@ pub trait SessionManager: Send + Sync + 'static {
+@@ -183,9 +181,4 @@ pub trait SessionManager: Send + Sync + 'static {
      ) -> impl Future<Output = Result<RestoreOutcome<Self::Transport>, Self::Error>> + Send {
          futures::future::ready(Ok(RestoreOutcome::NotSupported))
      }
@@ -275,7 +275,7 @@ index 8b65620..d186d0c 100644
      /// Load session state for the given `session_id`.
      ///
 diff --git a/crates/rmcp/src/transport/streamable_http_server/tower.rs b/crates/rmcp/src/transport/streamable_http_server/tower.rs
-index 2a93bcb..2c0de1f 100644
+index 5072d23..3e95101 100644
 --- a/crates/rmcp/src/transport/streamable_http_server/tower.rs
 +++ b/crates/rmcp/src/transport/streamable_http_server/tower.rs
 @@ -197,10 +197,10 @@ mod media_type_parsing_tests {
@@ -291,7 +291,7 @@ index 2a93bcb..2c0de1f 100644
          *self.0
      }
  }
-@@ -295,7 +295,7 @@ pub struct StreamableHttpServerConfig {
+@@ -311,7 +311,7 @@ pub struct StreamableHttpServerConfig {
      ///     ..Default::default()
      /// };
      /// ```
@@ -300,7 +300,7 @@ index 2a93bcb..2c0de1f 100644
      /// Maximum POST request body size in bytes.
      ///
      /// Enforced while streaming the body, independent of `Content-Length`,
-@@ -330,12 +330,6 @@ pub struct StreamableHttpServerConfig {
+@@ -346,12 +346,6 @@ pub struct StreamableHttpServerConfig {
      pub stateless_protocol_metadata_required: bool,
  }
  
@@ -313,7 +313,7 @@ index 2a93bcb..2c0de1f 100644
  impl Default for StreamableHttpServerConfig {
      fn default() -> Self {
          Self {
-@@ -347,7 +341,7 @@ impl Default for StreamableHttpServerConfig {
+@@ -363,7 +357,7 @@ impl Default for StreamableHttpServerConfig {
              allowed_hosts: vec!["localhost".into(), "127.0.0.1".into(), "::1".into()],
              allowed_origins: vec![],
              validate_empty_origin_allowlist: false,
@@ -322,7 +322,7 @@ index 2a93bcb..2c0de1f 100644
              max_request_body_bytes: DEFAULT_MAX_REQUEST_BODY_BYTES,
              stateless_protocol_metadata_required: false,
          }
-@@ -598,21 +592,6 @@ fn method_not_allowed_response() -> BoxResponse {
+@@ -614,21 +608,6 @@ fn method_not_allowed_response() -> BoxResponse {
          .expect("valid response")
  }
  
@@ -344,14 +344,14 @@ index 2a93bcb..2c0de1f 100644
  fn invalid_request_jsonrpc_response(
      id: Option<RequestId>,
      message: impl Into<Cow<'static, str>>,
-@@ -1638,98 +1617,23 @@ where
+@@ -1654,98 +1633,23 @@ where
          config: StreamableHttpServerConfig,
      ) -> Self {
          warn_on_portless_allowed_origins(&config.allowed_origins);
 -        let pending_restores = config
 -            .session_store
 -            .is_some()
--            .then(|| Arc::new(tokio::sync::RwLock::new(HashMap::new())));
+-            .then(|| Arc::new(Mutex::new(HashMap::new())));
          Self {
              config,
              session_manager,
@@ -444,7 +444,7 @@ index 2a93bcb..2c0de1f 100644
              let stream = futures::stream::iter(first)
                  .chain(ReceiverStream::new(receiver))
                  .map(|message| {
-@@ -1741,7 +1645,6 @@ where
+@@ -1757,7 +1661,6 @@ where
                  self.config.sse_keep_alive,
                  self.config.cancellation_token.child_token(),
              )
@@ -452,7 +452,7 @@ index 2a93bcb..2c0de1f 100644
      }
  
      // The HTTP status must be known before opening an SSE stream.
-@@ -1914,149 +1817,9 @@ where
+@@ -1930,151 +1833,7 @@ where
          S: crate::ServerHandler + Send + 'static,
          M: SessionManager,
      {
@@ -463,39 +463,41 @@ index 2a93bcb..2c0de1f 100644
 -            return Ok(false);
 -        };
 -
--        // Serialize concurrent restores for the same session ID.
--        // Write-lock once: if another task is already restoring, subscribe and wait;
--        // otherwise, register ourselves as the restoring task.
--        // Channel value: None = in progress, Some(true) = restored, Some(false) = not found/failed.
--        let (watch_tx, _watch_rx) = tokio::sync::watch::channel(None::<bool>);
--        {
--            let mut pending = pending_restores.write().await;
--            if let Some(tx) = pending.get(session_id) {
--                let mut rx = tx.subscribe();
--                drop(pending);
--                // Wait for the restore to finish, then propagate the outcome.
--                let result = rx
--                    .wait_for(|r| r.is_some())
--                    .await
--                    .map(|r| r.unwrap_or(false))
--                    .unwrap_or(false);
--                return Ok(result);
+-        // Only hold the lock while registering or joining a restore.
+-        let waiter = {
+-            let mut pending = pending_restores
+-                .lock()
+-                .unwrap_or_else(PoisonError::into_inner);
+-            match pending.entry(session_id.clone()) {
+-                Entry::Occupied(entry) => Some(entry.get().subscribe()),
+-                Entry::Vacant(entry) => {
+-                    entry.insert(RestoreResultSender::new(None));
+-                    None
+-                }
 -            }
--            pending.insert(session_id.clone(), watch_tx.clone());
+-        };
+-        if let Some(mut rx) = waiter {
+-            let result = rx.wait_for(Option::is_some).await.ok().and_then(|r| *r);
+-            return match result {
+-                Some(RestoreStatus::Available) => Ok(true),
+-                Some(RestoreStatus::Missing) => Ok(false),
+-                Some(RestoreStatus::Failed) | None => {
+-                    Err(std::io::Error::other("concurrent session restore failed"))
+-                }
+-            };
 -        }
 -
--        // Guard: signals waiters and cleans up the map entry on drop
 -        let mut guard = PendingRestoreGuard {
--            pending_restores: pending_restores.clone(),
--            session_id: session_id.clone(),
--            watch_tx: watch_tx.clone(),
--            result: false,
+-            pending_restores,
+-            session_id,
+-            result: RestoreStatus::Failed,
 -        };
 -
 -        // --- Step 3: load from external store ---
 -        let state = match store.load(session_id.as_ref()).await {
 -            Ok(Some(s)) => s,
 -            Ok(None) => {
+-                guard.result = RestoreStatus::Missing;
 -                return Ok(false);
 -            }
 -            Err(e) => {
@@ -517,13 +519,14 @@ index 2a93bcb..2c0de1f 100644
 -        {
 -            Ok(RestoreOutcome::Restored(t)) => t,
 -            Ok(RestoreOutcome::AlreadyPresent) => {
--                // Invariant violation: pending_restores ensures only one task can call
--                // restore_session per session ID, so AlreadyPresent is impossible here.
--                return Err(std::io::Error::other(
--                    "restore_session returned AlreadyPresent unexpectedly; session manager might have modified the session store outside of the restore_session API",
--                ));
+-                // Another request may have restored the session, or the old
+-                // worker's handle may still be awaiting cleanup. Let callers
+-                // try it once without replacing it ahead of close_session.
+-                guard.result = RestoreStatus::Available;
+-                return Ok(true);
 -            }
 -            Ok(RestoreOutcome::NotSupported) => {
+-                guard.result = RestoreStatus::Missing;
 -                return Ok(false);
 -            }
 -            Err(e) => {
@@ -591,7 +594,7 @@ index 2a93bcb..2c0de1f 100644
 -        }
 -
 -        // Restore complete — wake any waiting concurrent requests.
--        guard.result = true;
+-        guard.result = RestoreStatus::Available;
 -
 -        tracing::debug!(
 -            session_id = session_id.as_ref(),
@@ -600,11 +603,19 @@ index 2a93bcb..2c0de1f 100644
 -        Ok(true)
 +        Ok(false)
      }
-+
-     pub async fn handle<B>(&self, request: Request<B>) -> Response<BoxBody<Bytes, Infallible>>
-     where
-         B: Body + Send + 'static,
-@@ -2068,17 +1831,10 @@ where
+ 
+     async fn restore_or_not_found(
+@@ -2114,8 +1873,7 @@ where
+             match run(input, parts).await {
+                 Ok(value) => return Ok(value),
+                 Err(error) if self.session_manager.is_session_gone(&error) => {
+-                    (input, parts) = retry.take().ok_or_else(session_not_found_response)?;
+-                    self.restore_or_not_found(session_id, &parts).await?;
++                    return Err(session_not_found_response().into())
+                 }
+                 Err(error) => return Err(internal_error_response(context)(error).into()),
+             }
+@@ -2133,17 +1891,10 @@ where
              return response.into_response();
          }
          let method = request.method().clone();
@@ -624,7 +635,7 @@ index 2a93bcb..2c0de1f 100644
              Method::DELETE if self.config.legacy_session_mode => self.handle_delete(request).await,
              _ => {
                  // Handle other methods or return an error
-@@ -2118,28 +1874,7 @@ where
+@@ -2183,28 +1934,7 @@ where
          let request_uses_legacy_protocol = is_legacy_request(None, request.headers())?;
          let legacy_request = self.config.legacy_session_mode && request_uses_legacy_protocol;
          if !legacy_request {
@@ -654,20 +665,20 @@ index 2a93bcb..2c0de1f 100644
          }
          // check session id
          let session_id = request
-@@ -2214,11 +1949,7 @@ where
-             .await
-             .map_err(internal_error_response("create standalone stream"))?;
+@@ -2273,11 +2003,7 @@ where
+             )
+             .await?;
          let stream = if let Some(retry) = self.config.sse_retry {
 -            let priming = if self.session_manager.event_store().is_some() {
 -                ServerSseMessage::retry(retry)
 -            } else {
 -                ServerSseMessage::priming("0", retry)
 -            };
-+            let priming = ServerSseMessage::priming("0", retry);
++            let priming = ServerSseMessage::priming("0", retry)
              futures::stream::once(async move { priming })
                  .chain(stream)
                  .left_stream()
-@@ -2232,7 +1963,7 @@ where
+@@ -2291,7 +2017,7 @@ where
          ))
      }
  
@@ -676,7 +687,7 @@ index 2a93bcb..2c0de1f 100644
      where
          B: Body + Send + 'static,
          B::Error: Display,
-@@ -2280,6 +2011,7 @@ where
+@@ -2339,6 +2065,7 @@ where
              Ok(message) => message,
              Err(response) => return Ok(response),
          };
@@ -684,7 +695,7 @@ index 2a93bcb..2c0de1f 100644
          let request_id = match &message {
              ClientJsonRpcMessage::Request(request) => Some(request.id.clone()),
              _ => None,
-@@ -2395,7 +2127,7 @@ where
+@@ -2444,7 +2171,7 @@ where
                  validate_standard_headers(&part.headers, &message, |name| self.tool_schema(name))?;
                  // Capture init params for external store persistence before
                  // extensions are injected (which would require Clone).
@@ -693,7 +704,7 @@ index 2a93bcb..2c0de1f 100644
                      ClientJsonRpcMessage::Request(req) => {
                          let ClientRequest::InitializeRequest(init_req) = &req.request else {
                              return Err(session_id_required_response().into());
-@@ -2406,14 +2138,8 @@ where
+@@ -2455,14 +2182,8 @@ where
                              init_req.params.protocol_version.as_str(),
                              Some(req.id.clone()),
                          )?;
@@ -708,7 +719,7 @@ index 2a93bcb..2c0de1f 100644
                      }
                      _ => {
                          return Err(session_id_required_response().into());
-@@ -2443,22 +2169,6 @@ where
+@@ -2492,22 +2213,6 @@ where
                      .await
                      .map_err(internal_error_response("create stream"))?;
                  // Persist session state to external store after a successful handshake.
@@ -731,7 +742,7 @@ index 2a93bcb..2c0de1f 100644
                  let stream =
                      futures::stream::once(async move { ServerSseMessage::from_message(response) });
                  // Prepend priming event if sse_retry configured
-@@ -2633,23 +2343,11 @@ where
+@@ -2682,20 +2387,8 @@ where
              .await
              .map_err(internal_error_response("check session"))?;
          if !has_session {
@@ -747,15 +758,12 @@ index 2a93bcb..2c0de1f 100644
 -            };
 -            if !in_store {
                  // MCP spec: server MUST respond with 404 Not Found for terminated/unknown sessions
-                 return Ok(Response::builder()
-                     .status(http::StatusCode::NOT_FOUND)
-                     .body(Full::new(Bytes::from("Not Found: Session not found")).boxed())
-                     .expect("valid response"));
+                 return Ok(session_not_found_response());
 -            }
          }
          // Validate MCP-Protocol-Version header (per 2025-06-18 spec)
          validate_protocol_version_header(request.headers(), false)?;
-@@ -2660,11 +2358,6 @@ where
+@@ -2706,11 +2399,6 @@ where
              .map_err(internal_error_response("close session"))?;
          // Remove from external store: a DELETE means the client intentionally
          // ends the session, so the store entry is no longer needed.

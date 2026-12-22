@@ -20,11 +20,20 @@ pub struct PrevRequest {
     /// 不传、为空或不是 1～24 个字母、数字、`-`、`_` 时读主文件 `<character>-state.json`。
     #[serde(default)]
     client: CompactString,
+    /// 为 true 时只查这个客户端仍在工作的最新会话。没有则返回 null。
+    #[serde(default)]
+    active: bool,
 }
 
-pub fn main(PrevRequest { character, client }: PrevRequest) -> JkmxJsonResponse {
+pub fn main(PrevRequest { character, client, active }: PrevRequest) -> JkmxJsonResponse {
     if !check_id(&character, 24) {
         return JkmxJsonResponse::Response(StatusCode::BAD_REQUEST, BYTES_NULL);
+    }
+    if active {
+        if !check_id(&client, 24) {
+            return JkmxJsonResponse::Response(StatusCode::BAD_REQUEST, BYTES_NULL);
+        }
+        return super::session::active(&character, &client);
     }
 
     let mut target = dir::base().to_path_buf();

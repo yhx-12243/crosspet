@@ -32,10 +32,14 @@ from pathlib import Path
 BIG_JOB_TOOLS = 8  # 一轮里用了这么多次工具，结束时「得意」一下
 
 character = sys.argv[1] if len(sys.argv) > 1 else "claude"
-default_data = Path(os.getenv("CROSSPET_DATA_DIR", os.getenv("LOCALAPPDATA", Path.home() / "AppData/Local"))) / "CrossPet"
 # 桌宠的数据目录（角色、退出记号）：设了 CROSSPET_DATA_DIR 就用它（测试也靠它），没设时 Windows 在 %LOCALAPPDATA%\CrossPet，Linux 在 XDG_DATA_HOME/crosspet，macOS 在 Application Support
-if os.name == "nt" or os.getenv("CROSSPET_DATA_DIR"):
-    app_data = default_data
+if os.getenv("CROSSPET_DATA_DIR"):
+    app_data = Path(os.environ["CROSSPET_DATA_DIR"])
+    # 兼容本分支早期把变量设为 CrossPet 上级目录的用法。
+    if not (app_data / "characters").is_dir() and (app_data / "CrossPet/characters").is_dir():
+        app_data /= "CrossPet"
+elif os.name == "nt":
+    app_data = Path(os.getenv("LOCALAPPDATA", Path.home() / "AppData/Local")) / "CrossPet"
 elif sys.platform.startswith("linux"):
     _xdg_data = os.getenv("XDG_DATA_HOME")
     app_data = (Path(_xdg_data) if _xdg_data else (Path.home() / ".local/share")) / "crosspet"
@@ -416,30 +420,47 @@ QODER_MODEL_KEYS = {"gmodel": "glm", "gfmodel": "glm", "gm51model": "glm", "kmod
                     "auto": "qwen", "lite": "qwen", "fast": "qwen", "efficient": "qwen", "performance": "qwen", "ultimate": "qwen"}
 
 
-def character_for_model(model: str):
-    m = model.lower()
-    if "glm" in m or "zhipu" in m or "chatglm" in m or "z.ai" in m or "zai-" in m:
+# >>> model-map.json 生成的，别手改；改 integrations/model-map.json 再跑 tools/sync_ai_maps.py >>>
+def model_rules(m):
+    if any(k in m for k in ("glm", "zhipu", "chatglm", "z.ai", "zai-")):
         return "glm"
-    # coder-model：Qwen Code 用千问账号登录时报的模型别名（实为 Qwen 3.7 Max）
-    if "qwen" in m or "dashscope" in m or "bailian" in m or "tongyi" in m or m == "coder-model":
+    if any(k in m for k in ("qwen", "dashscope", "bailian", "tongyi")) or m in ("coder-model",):
         return "qwen"
-    if "kimi" in m or "moonshot" in m or "k3" in m:
+    if any(k in m for k in ("kimi", "moonshot")) or m.startswith(("k3",)):
         return "kimi"
-    if "doubao" in m:   # 火山方舟的 doubao-seed-…、doubao-1.5-pro-…
+    if any(k in m for k in ("doubao",)):
         return "doubao"
-    if "minimax" in m or m.startswith("abab"):   # MiniMax-M2.5、minimax/minimax-m2（OpenRouter）；abab6.5s-chat 是它的老模型
+    if any(k in m for k in ("minimax",)) or m.startswith(("abab",)):
         return "minimax"
-    if "grok" in m:   # xAI 的 grok-4.7、OpenRouter 的 x-ai/grok-…
+    if any(k in m for k in ("grok",)):
         return "grok"
-    if "deepseek" in m:
+    if any(k in m for k in ("deepseek",)):
         return "deepseek"
-    if "claude" in m or "anthropic" in m:
+    if any(k in m for k in ("claude", "anthropic")):
         return "claude"
-    if "gemini" in m:
+    if any(k in m for k in ("gemini",)):
         return "gemini"
-    if m.startswith(("gpt", "o1", "o3", "o4", "codex", "chatgpt")) or "openai" in m:
+    if any(k in m for k in ("openai",)) or m.startswith(("gpt", "o1", "o3", "o4", "codex", "chatgpt")):
         return "gpt"
     return None
+# <<< model-map.json <<<
+
+
+def character_for_model(model: str):
+    """用户自己指定的：数据目录里的 model-characters.json，{"模型名里的一段": "角色 id"}，先于内置规则；中了好几条时字最长的算。更新不会动这个文件。
+    这个文件是手写的，写成什么样都不能影响接入：有问题就照内置规则。角色 id 要和 characters 里的文件夹名一字不差（多一个斜杠、大小写不对都不算）"""
+    m = model.lower()
+    try:
+        path = app_data / "model-characters.json"
+        mine = json.loads(path.read_text(encoding="utf-8-sig")) if path.stat().st_size <= 65536 else None
+        hits = [(k, c) for k, c in mine.items() if k and k.lower() in m and isinstance(c, str)] if isinstance(mine, dict) else []
+        folders = set(os.listdir(app_data / "characters")) if hits else ()
+        for _, cid in sorted(hits, key=lambda hit: (-len(hit[0]), hit[0])):
+            if cid in folders and cid != "current" and "@" not in cid and installed(cid):
+                return cid
+    except Exception:
+        pass
+    return model_rules(m)
 
 
 def qoder_character(model: str):
@@ -565,6 +586,12 @@ if character in MULTI_MODEL_HOSTS:
 
 call = event.get("toolCall") if isinstance(event.get("toolCall"), dict) else {}  # Antigravity
 tool = str(event.get("tool_name") or call.get("name", "")).lower()
+# 给本地插件报的「压缩上下文、子任务」开始和结束（app/web/plugin-tasks.js）。下面会把手动压缩的 PostCompact 改名成 Stop，先记原来的。
+# Claude Code 没登记 SubagentStart，派活看 Agent / Task 工具；它的 SubagentStop 是登记了的
+noted = {"PreCompact": "PreCompact", "PreCompress": "PreCompact", "PostCompact": "PostCompact",
+         "SubagentStart": "SubagentStart", "SubagentStop": "SubagentStop"}.get(name, "")
+if source_host == "claude" and name == "PreToolUse" and tool in ("agent", "task"):
+    noted = "SubagentStart"
 tool_input = json.dumps(event.get("tool_input") or call.get("args", ""), ensure_ascii=False).lower()
 
 
@@ -589,8 +616,6 @@ ANTIGRAVITY_IGNORE = ("task_boundary", "notify_user", "planner_response", "ask_q
 # AI 停下来问你问题、让你选选项的工具：Claude Code 的 AskUserQuestion、Codex 的 request_user_input、
 # DeepSeek Harness 的 ask_user_question 等
 ASYNC_ASKING_TOOLS = ("request_user_input_async", "functions.request_user_input_async")
-ASKING_TOOLS = ("askuserquestion", "request_user_input", "functions.request_user_input", "ask_user_question",
-                "ask_user", "ask_question", "clarify") + ASYNC_ASKING_TOOLS
 # Notification 里表示「在等你授权 / 等你填」的类型（Claude Code、Gemini CLI、WorkBuddy；
 # TRAE 另有等你回答、等你看方案文档、等你在浏览器里操作）；idle_prompt 是一轮做完后闲着，不算
 ASKING_NOTIFICATIONS = ("permission_prompt", "elicitation_dialog", "toolpermission", "agent_needs_input",
@@ -639,27 +664,23 @@ def antigravity_compacting() -> bool:
     return False
 
 
+# >>> pose-map.json 生成的，别手改；改 integrations/pose-map.json 再跑 tools/sync_ai_maps.py >>>
 def pose_for_tool(t: str) -> str:
-    if t in ASKING_TOOLS:
+    if t in ("askuserquestion", "request_user_input", "functions.request_user_input", "ask_user_question", "ask_user", "ask_question", "clarify", "request_user_input_async", "functions.request_user_input_async"):
         return "asking"
-    # 画图：Codex 内置 image_gen 工具，或用脚本 image_gen.py 生成
-    if any(k in t for k in ("image_gen", "imagegen", "generate_image", "video_gen", "draw", "paint")) or "image_gen" in tool_input:
+    if any(k in t for k in ("image_gen", "imagegen", "generate_image", "video_gen", "draw", "paint")) or any(k in tool_input for k in ("image_gen",)):
         return "drawing"
-    # MiniMax Code 自带的生图、生视频（image_synthesize、gen_videos、batch_text_to_video……）
     if t in ("image_synthesize", "gen_videos", "submit_video_generation", "batch_image_to_video", "batch_text_to_video"):
         return "drawing"
-    # MiniMax Code：看图 / 看视频 / 听音频（images_understand……）、在本地代码里语义搜索、代码审查，都算看资料；
-    # 派给别的智能体的活（assignment_create……）算派小帮手（名字里的 create 别当成写文件）
-    if t.endswith("_understand") or t in ("workspace_semantic_search", "code_review"):
+    if t.endswith(("_understand",)) or t in ("workspace_semantic_search", "code_review"):
         return "reading"
-    if t.startswith("assignment_"):
+    if t.startswith(("assignment_",)):
         return "delegating"
-    # Hermes Agent：在本地找文件 / 翻历史会话 / 看终端输出 / 看图，都算看资料（名字里带 search，别当成上网搜）
     if t in ("search_files", "session_search", "read_terminal", "vision_analyze"):
         return "reading"
-    if "view_image" in t or t in ("find_by_name", "zoom_image", "ls"):   # zoom_image：Qwen Code 放大看图；LS：TRAE 列目录
+    if any(k in t for k in ("view_image",)) or t in ("find_by_name", "zoom_image", "ls"):
         return "reading"
-    if t in ("read_url_content",) or t.startswith("browser"):
+    if t.startswith(("browser",)) or t in ("read_url_content",):
         return "searching"
     if any(k in t for k in ("read", "grep", "glob", "list", "view", "cat")):
         return "reading"
@@ -670,6 +691,7 @@ def pose_for_tool(t: str) -> str:
     if any(k in t for k in ("agent", "task", "subagent", "delegate")):
         return "delegating"
     return "running"
+# <<< pose-map.json <<<
 
 
 def tool_failed() -> bool:
@@ -774,16 +796,21 @@ elif name in ("BeforeModel", "PreInvocation"):
         name = "PreCompact"
 elif name in ("SessionEnd",):
     pose = "sleeping"
+if name == "PreCompact":
+    noted = name   # Antigravity 的压缩是上面推出来的
 
 
 state = {"pose": pose, "event": name, "tool": tool, "ts": time.time(),
-         "host": source_host, "session": turn_sid, "turn": effective_turn}
-if pose == "asking" and tool in ASYNC_ASKING_TOOLS:
-    state["asyncAskTs"] = state["ts"]
-# 没有会话号就不会写会话表。主桌宠也要拿到退出通知使用的客户端名，
-# 才能在关闭桌面应用时只清掉它的任务，保留仍在工作的命令行。
+         "host": source_host, "session": turn_sid, "turn": effective_turn,
+         "source": integration_name([sys.argv[0], source_host, *sys.argv[2:]]), "originClient": client}
 if not turn_sid:
     state["client"] = client
+if noted:
+    state["recent"] = [{"event": noted, "ts": state["ts"], "turn": effective_turn}]
+if event.get("agent_id"):
+    state["child"] = True   # 子任务自己在干活：主对话还在压缩，不能因此当成压完了
+if pose == "asking" and tool in ASYNC_ASKING_TOOLS:
+    state["asyncAskTs"] = state["ts"]
 borrowed = False
 if pose == "thinking" and name in ("PreInvocation", "PostToolUse", "AfterTool"):
     # 快的工具（ls、读文件、grep）从开始到结束常常不到 0.3 秒，桌宠每 0.3 秒才读一次，
@@ -829,28 +856,20 @@ if pose:
     })
 
 
-# 同一个 AI 同时开着好几个对话在干活：按会话另外记一份 <角色>-sessions.json（{会话id: {pose, event, ts}}），
-# 桌宠看到两个以上同时在干活时演「手忙脚乱」，每个对话一张小卡片。几个钩子可能同时写，用文件锁排队
-SESSION_KEEP = 10 * 60   # 多久没动静的会话不再记
-
-
-session_id = str(event.get("session_id") or event.get("sessionId") or event.get("conversationId") or "")
-if session_id and (pose or name == "SessionEnd"):
+# 每个对话一张小卡片。中转服务在同一把锁下保留最近的压缩和子任务事件、清掉换模型前的旧卡片。
+if turn_sid and (pose or name == "SessionEnd"):
     if name == "SessionEnd":
         relay("session/drop", {
             "who": character,
-            "sid": session_id,
+            "sid": turn_sid,
         })
     else:
-        entry = {"pose": state.get("after") or pose if pose == "thinking" and not borrowed else pose,
-                 "event": state.get("event", ""),
-                 "tool": state.get("tool", tool),
-                 "ts": state.get("ts", time.time())}
-        if (asyncAskTs := state.get("asyncAskTs")) is not None:
-            entry["asyncAskTs"] = asyncAskTs
+        entry = {key: state[key] for key in ("pose", "event", "tool", "ts", "source", "turn", "child", "recent", "asyncAskTs") if key in state}
+        if pose == "thinking" and not borrowed:
+            entry["pose"] = state.get("after") or pose
         relay("session/update", {
             "who": character,
-            "sid": session_id,
+            "sid": turn_sid,
             "state": entry,
             "client": client,
         })

@@ -4,7 +4,8 @@
 //   另按客户端写一份 <角色>@deepseek-state.json（带 client，多桌宠用）；当前角色另外记在 deepseek-host.json，桌宠切到 Harness 窗口时按它换角色
 // - 每 1 分钟查一次余额（发消息、一轮结束时也查，30 秒内只查一次）（有 API Key 用 Key；没有就用 Harness 里登录的账号），写 <状态目录>/deepseek-quota.json
 // - 跟着 AI 出现：Harness 启动、新会话、发消息时，桌宠没开着就把它打开（用户从菜单退出后到 Harness 重开前不管；在设置 / 插件配置 autostart: false 里关掉了也不管）
-// 状态目录默认 ~/.crosspet，可在插件配置里改 stateDir。插件只观察，不改变 DeepSeek 的任何行为。
+// 通过 ~/.crosspet/relay.sock 交给 crosspetd 写入。插件只观察，不改变 DeepSeek 的任何行为。
+import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { homedir } from "node:os";
 import { request } from "node:http";
@@ -15,42 +16,72 @@ export const inject = ["credentials"];
 
 const ID = "deepseek";
 const CLIENT = "deepseek";   // 多桌宠按「角色 + 客户端」各站一只：Harness 本身就是一个客户端（同 crosspet-hook.py 的 detect_client 用接入名）
-const PLUGIN_VERSION = "1.3.15";  // 出现在 deepseek-plugin.json 里，用来确认跑的是哪一版插件。必须是三段的合法版本号（同步写进 package.json，Harness 装插件时会校验）
+const PLUGIN_VERSION = "1.3.16";  // 出现在 deepseek-plugin.json 里，用来确认跑的是哪一版插件。必须是三段的合法版本号（同步写进 package.json，Harness 装插件时会校验）
 const BIG_JOB_TOOLS = 8;
 const BALANCE_EVERY_MS = 60 * 1000;   // 定时查余额：充了值、没再对话，最多等 1 分钟（以前 10 分钟，用户充值后半天没变）。只是要一次账户余额，不耗 token
 
+// >>> pose-map.json 生成的，别手改；改 integrations/pose-map.json 再跑 tools/sync_ai_maps.py >>>
+function poseRules(t, input) {
+  if (['askuserquestion', 'request_user_input', 'functions.request_user_input', 'ask_user_question', 'ask_user', 'ask_question', 'clarify', 'request_user_input_async', 'functions.request_user_input_async'].includes(t)) return 'asking'
+  if (['exit_plan_mode'].includes(t)) return 'asking'
+  if (['image_gen', 'imagegen', 'generate_image', 'video_gen', 'draw', 'paint'].some(k => t.includes(k)) || ['image_gen'].some(k => input.includes(k))) return 'drawing'
+  if (['image_synthesize', 'gen_videos', 'submit_video_generation', 'batch_image_to_video', 'batch_text_to_video'].includes(t)) return 'drawing'
+  if (['_understand'].some(k => t.endsWith(k)) || ['workspace_semantic_search', 'code_review'].includes(t)) return 'reading'
+  if (['assignment_'].some(k => t.startsWith(k))) return 'delegating'
+  if (['search_files', 'session_search', 'read_terminal', 'vision_analyze'].includes(t)) return 'reading'
+  if (['view_image'].some(k => t.includes(k)) || ['find_by_name', 'zoom_image', 'ls'].includes(t)) return 'reading'
+  if (['browser'].some(k => t.startsWith(k)) || ['read_url_content'].includes(t)) return 'searching'
+  if (['read', 'grep', 'glob', 'list', 'view', 'cat'].some(k => t.includes(k))) return 'reading'
+  if (['write', 'edit', 'patch', 'replace', 'create'].some(k => t.includes(k))) return 'writing'
+  if (['web', 'fetch', 'browse', 'search', 'http'].some(k => t.includes(k))) return 'searching'
+  if (['agent', 'task', 'subagent', 'delegate'].some(k => t.includes(k))) return 'delegating'
+  return 'running'
+}
+// <<< pose-map.json <<<
 function poseForTool(name, args) {
-  const t = String(name ?? "").toLowerCase();
   const input = (() => { try { return JSON.stringify(args ?? "").toLowerCase(); } catch { return ""; } })();
-  if (t === "ask_user_question" || t === "ask_user") return "asking";  // 停下来问你问题、让你选选项
-  if (t === "exit_plan_mode") return "asking";  // 交了计划，等你点「批准 / 继续规划」（#78）；你点完工具才返回，post-execute 会换回思考
-  if (/image_gen|imagegen|generate_image|draw|paint/.test(t) || input.includes("image_gen")) return "drawing";
-  if (/read|grep|glob|list|view|cat/.test(t)) return "reading";
-  if (/write|edit|patch|replace|create/.test(t)) return "writing";
-  if (/web|fetch|browse|search|http/.test(t)) return "searching";
-  if (/agent|task|subagent|delegate/.test(t)) return "delegating";
-  return "running";
+  return poseRules(String(name ?? "").toLowerCase(), input);
+}
+
+// >>> model-map.json 生成的，别手改；改 integrations/model-map.json 再跑 tools/sync_ai_maps.py >>>
+function modelRules(m) {
+  if (['deepseek'].some(k => m.includes(k))) return 'deepseek'
+  if (['glm', 'zhipu', 'chatglm', 'z.ai', 'zai-', 'bigmodel', 'z-ai'].some(k => m.includes(k))) return 'glm'
+  if (['qwen', 'dashscope', 'bailian', 'tongyi'].some(k => m.includes(k)) || ['coder-model'].includes(m)) return 'qwen'
+  if (['kimi', 'moonshot'].some(k => m.includes(k)) || ['k3'].some(k => m.startsWith(k))) return 'kimi'
+  if (['doubao'].some(k => m.includes(k))) return 'doubao'
+  if (['minimax'].some(k => m.includes(k)) || ['abab'].some(k => m.startsWith(k))) return 'minimax'
+  if (['grok', 'x-ai', 'xai'].some(k => m.includes(k))) return 'grok'
+  if (['claude', 'anthropic'].some(k => m.includes(k))) return 'claude'
+  if (['gemini', 'google', 'vertex'].some(k => m.includes(k))) return 'gemini'
+  if (['openai', 'gpt', 'codex'].some(k => m.includes(k)) || ['gpt', 'o1', 'o3', 'o4', 'codex', 'chatgpt'].some(k => m.startsWith(k)) || /(^|[^a-z])o[1-9]/.test(m)) return 'gpt'
+  return null
+}
+// <<< model-map.json <<<
+// 用户自己指定的：数据目录里的 model-characters.json，{"模型名里的一段": "角色 id"}，先于内置规则；中了好几条时字最长的算。更新不会动这个文件
+// 手写的文件，写成什么样都不能影响接入：有问题就照内置规则。角色 id 要和 characters 里的文件夹名一字不差
+function myCharacter(dataDir, names) {
+  try {
+    const text = readFileSync(join(dataDir, "model-characters.json"), "utf8");
+    const mine = text.length <= 65536 ? JSON.parse(text.replace(/^\uFEFF/, "")) : null;
+    if (!mine || typeof mine !== "object" || Array.isArray(mine)) return null;
+    const rows = Object.entries(mine).filter(([k, c]) => k && typeof c === "string").sort(([a], [b]) => b.length - a.length || (a < b ? -1 : 1));
+    const folders = readdirSync(join(dataDir, "characters"));
+    for (const s of names) for (const [key, cid] of rows)
+      if (s.includes(key.toLowerCase()) && folders.includes(cid) && cid !== "current" && !cid.includes("@")
+        && existsSync(join(dataDir, "characters", cid, "character.json"))) return cid;
+  } catch {}
+  return null;
 }
 
 // 模型 → 角色：先看模型名，再看 provider 名（provider 是用户自己起的路由名，可能叫什么都有），都认不出算 DeepSeek。
 // 插件配置里的 characters 可以覆盖，比如 { "my-gateway": "gpt" }（键是 provider 或模型名）
-function characterFor(provider, model, custom = {}) {
+function characterFor(provider, model, custom = {}, dataDir = "") {
   const p = String(provider ?? ""), m = String(model ?? "");
   if (custom[m]) return custom[m];
   if (custom[p]) return custom[p];
-  for (const s of [m.toLowerCase(), p.toLowerCase()]) {
-    if (/deepseek/.test(s)) return "deepseek";
-    if (/glm|zhipu|bigmodel|chatglm|z-ai|zai-/.test(s)) return "glm";
-    if (/qwen|dashscope|bailian|tongyi/.test(s)) return "qwen";
-    if (/kimi|moonshot|k3/.test(s)) return "kimi";
-    if (/doubao/.test(s)) return "doubao";
-    if (/minimax|^abab/.test(s)) return "minimax";   // MiniMax-M2.5；abab6.5s-chat 是它的老模型
-    if (/grok|x-ai|xai/.test(s)) return "grok";
-    if (/claude|anthropic/.test(s)) return "claude";
-    if (/gemini|google|vertex/.test(s)) return "gemini";
-    if (/gpt|codex|openai|chatgpt|(^|[^a-z])o[1-9]/.test(s)) return "gpt";
-  }
-  return ID;
+  const names = [m.toLowerCase(), p.toLowerCase()];
+  return myCharacter(dataDir, names) ?? modelRules(names[0]) ?? modelRules(names[1]) ?? ID;
 }
 
 function failed(result) {
@@ -77,6 +108,7 @@ function relay(action, data) {
 }
 
 export function apply(ctx, config = {}) {
+  const petDir = config.dataDir || process.env.CROSSPET_DATA_DIR || join(homedir(), "Library", "Application Support", "CrossPet");
   const lowBalance = lowThresholds(config.lowBalance);  // 按币种的门槛，见 balance.js
   let tools = 0;
 
@@ -101,7 +133,7 @@ export function apply(ctx, config = {}) {
     let route;
     try { route = session?.requestContext?.(); } catch { return; }
     if (!route?.provider && !route?.model) return;
-    const next = characterFor(route.provider, route.model, custom);
+    const next = characterFor(route.provider, route.model, custom, petDir);
     const switched = route.provider && route.provider !== provider;
     if (switched) {
       provider = route.provider;
@@ -122,13 +154,27 @@ export function apply(ctx, config = {}) {
 
   let seenAt = 0;
   let clientChain = Promise.resolve();
+  // 一次轮询前可能已完成压缩或子任务，按触发顺序更新会话卡，避免并行请求把结束事件盖掉。
+  let sessionChain = Promise.resolve();
+  function updateSession(change) {
+    sessionChain = sessionChain.then(() => relay("session/update", { ...change, client: CLIENT })).catch(() => {});
+  }
+  let lastPhaseTs = 0;
   function state(pose, event, sid = "", tool = "", who = character) {
     if (Date.now() - seenAt > 10000) {   // 心跳：最近一次收到消息（桌宠记下来，设置和反馈里看）
       seenAt = Date.now();
       writeNow("seen-deepseek", Math.floor(seenAt / 1000)).catch(() => {});
     }
     ledger(event, tool, sid, "shown", `${who} ${pose}`);
-    const s = { pose, event, tool, ts: Date.now() / 1000 };
+    const s = { pose, event, tool, ts: Date.now() / 1000, source: CLIENT, originClient: CLIENT };
+    // 普通 agent 的 id 不等于会话号。子任务回调提供的是明确的 parentSessionId。
+    if (sid && (event === "SubagentStart" || event === "SubagentStop")) {
+      lastPhaseTs = Math.max(s.ts, lastPhaseTs + 0.001);
+      const phase = { event, ts: lastPhaseTs };
+      s.session = sid;
+      s.recent = [phase];
+      updateSession({ who, sid, phase });
+    }
     const warn = (e) => ctx.logger?.warn?.(`crosspet: 写状态失败 ${String(e)}`);
     const main = writeJson(`${who}-state.json`, s).catch(warn);
     // 主文件写完再按客户端另写一份 <角色>@deepseek-state.json（多桌宠时额外那只读它，带 client）。
@@ -164,7 +210,7 @@ export function apply(ctx, config = {}) {
     state(failed(result) ? "oops" : "thinking", "PostToolUse", exec.agent?.id ?? "", String(exec.name ?? ""));
     return next();
   });
-  ctx.on("agent/turn-stopping", ({ agent }) => {
+  ctx.on("agent/turn-stopping", ({ agent } = {}) => {
     state(tools >= BIG_JOB_TOOLS ? "proud" : "happy", "Stop", agent?.id ?? "");
     tools = 0;
     pollBalanceSoon();   // 这一轮花掉的钱
@@ -189,14 +235,13 @@ export function apply(ctx, config = {}) {
     const header = session?.header;
     if (!session?.id || header?.origin === "subagent" || header?.delegationDepth > 0) return;
     let who = ID;
-    try { const r = session.requestContext?.(); if (r?.provider || r?.model) who = characterFor(r.provider, r.model, custom); } catch {}
+    try { const r = session.requestContext?.(); if (r?.provider || r?.model) who = characterFor(r.provider, r.model, custom, petDir); } catch {}
     const now = Date.now() / 1000;
-    relay("session/update", {
+    updateSession({
       who,
       sid: session.id,
-      state: { pose, event: ev, tool: "", ts: now },
-      client: CLIENT,
-    }).catch(() => {});
+      state: { pose, event: ev, tool: "", ts: now, source: CLIENT },
+    });
   }
   function sessionPose(session, event) {
     const sid = session?.id, d = event?.data ?? {};
@@ -210,6 +255,7 @@ export function apply(ctx, config = {}) {
       case "approval/asked": return noteSession(session, "asking", "PermissionRequest");
       case "approval/decided": return noteSession(session, "thinking", "PostToolUse");
       case "compaction/start": return noteSession(session, "compact", "PreCompact");
+      case "compaction/end": return noteSession(session, "thinking", "PostCompact");
       case "turn/end": {
         const kind = d.reason?.kind, n = turnTools[sid] || 0;
         delete turnTools[sid];

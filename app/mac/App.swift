@@ -21,14 +21,13 @@ final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate {
         .appendingPathComponent("CrossPet", isDirectory: true)
     lazy var charactersDir: URL = root.appendingPathComponent("characters", isDirectory: true)
     lazy var cardsDir: URL = root.appendingPathComponent("cards", isDirectory: true)
+    lazy var pluginsDir: URL = root.appendingPathComponent("plugins", isDirectory: true)
     lazy var commonRoot: URL = {
-        let root1 = root.appendingPathComponent("web", isDirectory: true).resolvingSymlinksInPath()
-        let root2 = charactersDir.resolvingSymlinksInPath()
-        let root3 = cardsDir.resolvingSymlinksInPath()
-        var lca: [String] = []
-        for ((a, b), c) in zip(zip(root1.pathComponents, root2.pathComponents), root3.pathComponents) {
-            guard a == b, a == c else { break }
-            lca.append(a)
+        // 网页、立绘和卡册可能是软链接，插件仍从数据目录加载。
+        var lca = root.appendingPathComponent("web", isDirectory: true).resolvingSymlinksInPath().pathComponents
+        for dir in [charactersDir, cardsDir, pluginsDir] {
+            let parts = dir.resolvingSymlinksInPath().pathComponents
+            lca = Array(lca.prefix(zip(lca, parts).prefix { $0 == $1 }.count))
         }
         return URL(fileURLWithPath: NSString.path(withComponents: lca), isDirectory: true)
     }()
@@ -48,6 +47,7 @@ final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate {
     var manifestJSON = "{}"                    // 最近一次发给桌宠的角色清单，开发者控制台也要用
     var devWindow: NSWindow?
     var devWeb: WKWebView?
+    lazy var pluginPanels = PluginPanels(self)
     var settingsWindow: NSWindow?
     var settingsWeb: WKWebView?
     var pendingSettingsTab: String?   // 设置窗口加载完后切到哪个标签页（从「新功能」卡片打开时是 news）
@@ -207,6 +207,7 @@ final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate {
     func applicationDidFinishLaunching(_ note: Notification) {
         markLaunched()
         try? FileManager.default.createDirectory(at: eventsDir, withIntermediateDirectories: true)   // 钩子 / 插件的事件记录写在这里（见 App+Log）
+        try? FileManager.default.createDirectory(at: pluginsDir, withIntermediateDirectories: true)   // 用户插件（docs/插件.md）：建好空文件夹方便放，不往里同步东西
         appLog("启动 \(currentVersion)，macOS \(ProcessInfo.processInfo.operatingSystemVersionString)")
 
         let size = NSSize(width: Self.baseSize.width * petScale, height: Self.baseSize.height * petScale)
