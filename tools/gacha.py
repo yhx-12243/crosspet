@@ -21,7 +21,7 @@ from pathlib import Path
 
 import os
 
-ROOT = Path(os.environ.get("CROSSPET_ART_ROOT") or Path(__file__).resolve().parent.parent)   # 环境变量只给测试用
+ROOT = Path(os.getenv("CROSSPET_ART_ROOT", Path(__file__).resolve().parent.parent))   # 环境变量只给测试用
 ART = ROOT / "art"
 RULES = ART / "规则"
 
@@ -233,7 +233,7 @@ def pack(dan, min_app=None):
     version = packs.version_of(out)
     (out / packs.STAMP).write_text(json.dumps({"id": dan, "version": version}), encoding="utf-8")
     # 分卷：按 files_of 的顺序装，一卷超过上限就开下一卷；单个文件比一卷还大就自己一卷
-    limit = float(os.environ.get("CROSSPET_PACK_PART_MB") or 50) * 1024 * 1024
+    limit = float(os.getenv("CROSSPET_PACK_PART_MB", 50)) * 1024 * 1024
     groups, cur, used = [], [], 0
     for rel, f in packs.files_of(out):
         size = f.stat().st_size
@@ -262,7 +262,7 @@ def pack(dan, min_app=None):
     idx = json.loads(idx_f.read_text(encoding="utf-8")) if idx_f.exists() else {"v": 1, "tag": "packs", "sets": []}
     old = next((x["minApp"] for x in idx["sets"] if x["id"] == dan and x.get("minApp")), None)
     # CROSSPET_VERSION 只给测试用，假装仓库 VERSION 是这个值
-    repo_version = os.environ.get("CROSSPET_VERSION") or (Path(__file__).resolve().parent.parent / "VERSION").read_text().strip()
+    repo_version = os.getenv("CROSSPET_VERSION", (Path(__file__).resolve().parent.parent / "VERSION")).read_text().strip()
     entry = {"id": dan, "name": f"第 {int(num.group(1))} 弹" if num else dan, "version": version,
              "minApp": min_app or old or repo_version, "size": sum(p["size"] for p in parts),
              "cards": len(cards), "parts": parts}

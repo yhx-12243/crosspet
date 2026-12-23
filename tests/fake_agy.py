@@ -17,7 +17,7 @@ if sys.argv[1:3] != ["usage", "--json"]:
     sys.exit(2)
 
 fixture = Path(__file__).resolve().parent / "fixtures/antigravity/cli-usage.json"
-if mode == "updatecheck" and os.environ.get("AGY_CLI_DISABLE_AUTO_UPDATE") != "true":
+if mode == "updatecheck" and os.getenv("AGY_CLI_DISABLE_AUTO_UPDATE") != "true":
     print("auto-update check spawned (AGY_CLI_DISABLE_AUTO_UPDATE not set)", file=sys.stderr, flush=True)
     sys.exit(1)
 if mode == "hang":

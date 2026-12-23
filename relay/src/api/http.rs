@@ -3,6 +3,7 @@ use axum::{Router, routing::post};
 pub fn router() -> Router {
     Router::new()
         .route("/write", post(super::write::http))
+        .route("/deepseek/update", post(super::deepseek::http))
         .route("/ledger", post(super::ledger::http))
         .route("/session/update", post(super::session::update_http))
         .route("/session/drop", post(super::session::drop_http))

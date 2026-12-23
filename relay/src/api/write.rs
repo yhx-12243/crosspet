@@ -1,13 +1,13 @@
 use core::io::Seek;
 use std::{
-    fs::{OpenOptions, create_dir_all},
-    io::BufWriter,
+    fs::{File, OpenOptions, create_dir_all},
+    io::{self, BufWriter, Write},
 };
 
 use compact_str::CompactString;
 use http::StatusCode;
 use rmcp::schemars;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use soft_canonicalize::soft_canonicalize;
 
@@ -23,6 +23,15 @@ pub struct WriteRequest {
 }
 
 pub fn main(WriteRequest { file, data }: WriteRequest) -> JkmxJsonResponse {
+    locked(&file, false, |_| Ok(Some(data)))
+}
+
+// 局部更新和整份替换共用路径检查和同一把文件锁。返回 None 时不改内容和修改时间。
+pub(super) fn locked<T: Serialize>(
+    file: &str,
+    read: bool,
+    change: impl FnOnce(&File) -> io::Result<Option<T>>,
+) -> JkmxJsonResponse {
     let target = dir::get(file.as_ref());
     let target = soft_canonicalize(&target)?;
     let Ok(next) = target.strip_prefix(dir::base()) else { return JkmxJsonResponse::Response(StatusCode::FORBIDDEN, BYTES_NULL) };
@@ -34,10 +43,18 @@ pub fn main(WriteRequest { file, data }: WriteRequest) -> JkmxJsonResponse {
         create_dir_all(parent)?;
     }
 
-    let f = OpenOptions::new().write(true).create(true).truncate(false).open(target)?;
+    let f = OpenOptions::new().read(read).write(true).create(true).truncate(false).open(target)?;
     f.lock()?;
 
-    serde_json::to_writer(BufWriter::new(&f), &data)?;
+    let Some(data) = change(&f)? else {
+        return JkmxJsonResponse::Response(StatusCode::OK, BYTES_NULL);
+    };
+    if read {
+        (&f).rewind()?;
+    }
+    let mut writer = BufWriter::new(&f);
+    serde_json::to_writer(&mut writer, &data)?;
+    writer.flush()?;
 
     let pos = (&f).stream_position()?;
     f.set_len(pos)?;

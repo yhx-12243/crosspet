@@ -1,4 +1,5 @@
 pub mod chrome;
+pub mod deepseek;
 pub mod http;
 pub mod ledger;
 pub mod mcp;

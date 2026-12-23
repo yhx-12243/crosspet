@@ -3,22 +3,35 @@
 //   Harness 能接好几家模型：按会话实际在用的模型选角色（DeepSeek / GPT / Claude / Gemini），
 //   另按客户端写一份 <角色>@deepseek-state.json（带 client，多桌宠用）；当前角色另外记在 deepseek-host.json，桌宠切到 Harness 窗口时按它换角色
 // - 每 1 分钟查一次余额（发消息、一轮结束时也查，30 秒内只查一次）（有 API Key 用 Key；没有就用 Harness 里登录的账号），写 <状态目录>/deepseek-quota.json
-// - 跟着 AI 出现：Harness 启动、新会话、发消息时，桌宠没开着就把它打开（用户从菜单退出后到 Harness 重开前不管；在设置 / 插件配置 autostart: false 里关掉了也不管）
+// - dsh web 只上报本实例的入口地址和标签页焦点，跨实例合并交给中转服务。
 // 通过 ~/.crosspet/relay.sock 交给 crosspetd 写入。插件只观察，不改变 DeepSeek 的任何行为。
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { homedir } from "node:os";
 import { request } from "node:http";
 import { lowThresholds, summarize } from "./balance.js";
+import {
+  FOCUS_PATH,
+  FOCUS_STALE_SEC,
+  MAX_FOCUS_BODY_BYTES,
+  buildFocusScript,
+  focusEndpoint,
+  hostPortFromUrl,
+  isAllowedFocusOrigin,
+  isLoopbackHost,
+  resolveWebUrl,
+  sanitizeLoopbackClientUrl,
+} from "./web.js";
 
 export const name = "crosspet";
 export const inject = ["credentials"];
 
 const ID = "deepseek";
 const CLIENT = "deepseek";   // 多桌宠按「角色 + 客户端」各站一只：Harness 本身就是一个客户端（同 crosspet-hook.py 的 detect_client 用接入名）
-const PLUGIN_VERSION = "1.3.16";  // 出现在 deepseek-plugin.json 里，用来确认跑的是哪一版插件。必须是三段的合法版本号（同步写进 package.json，Harness 装插件时会校验）
+const PLUGIN_VERSION = "1.4.0";  // 出现在 deepseek-plugin.json 里，用来确认跑的是哪一版插件。必须是三段的合法版本号（同步写进 package.json，Harness 装插件时会校验）
 const BIG_JOB_TOOLS = 8;
 const BALANCE_EVERY_MS = 60 * 1000;   // 定时查余额：充了值、没再对话，最多等 1 分钟（以前 10 分钟，用户充值后半天没变）。只是要一次账户余额，不耗 token
+const PROCESS_STARTED_AT = Math.floor(Date.now() / 1000 - process.uptime());   // 供 Windows 宿主校验进程创建时间，防止 PID 复用误判
 
 // >>> pose-map.json 生成的，别手改；改 integrations/pose-map.json 再跑 tools/sync_ai_maps.py >>>
 function poseRules(t, input) {
@@ -98,9 +111,10 @@ function relay(action, data) {
     method: "POST",
     headers: { "Content-Type": "application/json", "Content-Length": Buffer.byteLength(body) }
   }, res => {
-    const chunks = [];
-    res.on("data", chunk => chunks.push(chunk));
-    res.on("end", () => (res.statusCode === 200 ? resolve : reject)(JSON.parse(Buffer.concat(chunks))));
+    // 这些写接口只返回 null，旧 relay 未支持新接口时也不能因解析空响应抛错。
+    res.on("error", reject);
+    res.on("end", () => res.statusCode === 200 ? resolve() : reject(new Error(`HTTP ${res.statusCode}`)));
+    res.resume();
   });
   req.on("error", reject);
   req.end(body);
@@ -115,41 +129,76 @@ export function apply(ctx, config = {}) {
   function writeNow(file, data) {
     return relay("write", { file, data });
   }
-  // 同一个文件的写入按先后排队：不排队时两次写入同时进行、谁最后改名落盘不一定，
-  // 比如一轮开头写的「听」可能晚于换模型后的收尾落盘，把她盖回「听」（测试里约七次一次）
+  // 保持本进程内同一类事件的提交顺序，读旧状态、加锁和合并由 crosspetd 处理。
   const queues = new Map();
-  function writeJson(file, data) {
-    const next = (queues.get(file) || Promise.resolve()).catch(() => {}).then(() => writeNow(file, data));
+  const writeJson = (file, data) => queue(file, () => writeNow(file, data));
+  const update = (kind, data, extra) => queue(kind, () =>
+    relay("deepseek/update", { kind, pid: process.pid, data, ...extra })
+  ).catch((e) => ctx.logger?.warn?.(`crosspet: 更新 ${kind} 失败 ${String(e)}`));
+  function queue(file, work) {
+    const next = (queues.get(file) || Promise.resolve()).catch(() => {}).then(work);
     queues.set(file, next);
     next.finally(() => { if (queues.get(file) === next) queues.delete(file) }).catch(() => {});
     return next;
   }
   // 当前在用的模型对应的角色：每条会话事件都看一眼会话的请求路由（和 Harness 自带插件一样用 requestContext）
   const custom = config.characters && typeof config.characters === "object" ? config.characters : {};
+  const defaultWebTitle = typeof config.webTitle === "string" && config.webTitle.trim() ? config.webTitle.trim().slice(0, 120) : "DeepSeek Harness";
+  const profileName = (() => { try { return String(ctx.get?.("profileContext")?.name || ""); } catch { return ""; } })();
   let character = ID;
-  // 最近一次请求走的服务商：记在 <状态目录>/deepseek-host.json，Harness 重新打开、还没发消息时先按上次的算
   let provider = null;
+  let webServerRef = null;
+  let webAppRef = null;
+  let lastClientUrl = "";
+  let lastWebTitle = defaultWebTitle;
+  function webMeta() {
+    const isWeb = Boolean((webServerRef || webAppRef) && profileName !== "desktop");
+    if (!isWeb) return profileName ? { profile: profileName, pid: process.pid } : {};
+    const url = currentAdvertisedUrl();
+    const parsed = hostPortFromUrl(url);
+    const host = String(webServerRef?.host || parsed.host || "");
+    const rawPort = webServerRef?.port;
+    const port = Number.isInteger(rawPort) && rawPort > 0 ? rawPort : parsed.port;
+    return {
+      surface: "web",
+      profile: profileName || "web",
+      url,
+      ...(lastClientUrl ? { clientUrl: lastClientUrl } : {}),
+      host,
+      port,
+      title: lastWebTitle || defaultWebTitle,
+      pid: process.pid,
+      startedAt: PROCESS_STARTED_AT,
+    };
+  }
+  // Web 挂载和地址变化时只知道页面信息，不能用默认角色覆盖其他会话刚上报的路由。
+  function writeHost(route) {
+    return update("host", { ...route, ...webMeta(), ts: Date.now() / 1000 });
+  }
   function noteRoute(session) {
     let route;
     try { route = session?.requestContext?.(); } catch { return; }
     if (!route?.provider && !route?.model) return;
-    const next = characterFor(route.provider, route.model, custom, petDir);
-    const switched = route.provider && route.provider !== provider;
-    if (switched) {
+    const prev = character;
+    const model = route.model ?? "";
+    character = characterFor(route.provider, model, custom, petDir);
+    if (route.provider && route.provider !== provider) {
       provider = route.provider;
       publishQuota();   // 换了服务商：余额该显示还是该藏起来
     }
-    if (next === character && !switched) {
-      writeJson(`${ID}-host.json`, { character, provider: route.provider ?? "", model: route.model ?? "", ts: Date.now() / 1000 }).catch(() => {});
-      return;
+    writeHost({ character, provider: route.provider ?? "", model });
+    // pre-step 不带路由，一轮开头可能已记给旧角色。别的会话还在用她时不能收尾。
+    if (character !== prev && !busyElsewhere(prev, session?.id)) state("idle", "Stop", session?.id ?? "", "", prev);
+  }
+  // 只记本进程中还在工作的会话，完整会话表、跨进程合并和换角色时的清理由 crosspetd 负责。
+  const activeSessions = new Map();
+  function busyElsewhere(who, sid) {
+    const now = Date.now() / 1000;
+    for (const [id, s] of activeSessions) {
+      if (now - s.ts >= 600) activeSessions.delete(id);
+      else if (id !== sid && s.who === who) return true;
     }
-    const prev = character;
-    character = next;
-    writeJson(`${ID}-host.json`, { character, provider: route.provider ?? "", model: route.model ?? "", ts: Date.now() / 1000 })
-      .catch(() => {});
-    // 中途换了模型：一轮开头（agent/pre-step 不带会话，看不到换了模型）已经记到了换下来的那个角色身上，
-    // 后面的工具、完成都记到新角色，换下来的就一直停在听 / 思考。别的会话还在用她干活时不动她
-    if (next !== prev) state("idle", "Stop", session?.id ?? "", "", prev);
+    return false;
   }
 
   let seenAt = 0;
@@ -184,15 +233,15 @@ export function apply(ctx, config = {}) {
   }
 
   // ---- 事件记录（反馈「AI 干活时她没反应」用）：数据目录 events/deepseek.jsonl，格式和 crosspet-hook.py 一样（见 docs/架构.md「记录」）。
-  // 只记事件名、工具名、结果，不记消息和工具参数；只留最近 200 行。插件只有一个进程，按顺序排队写就行
+  // 只记事件名、工具名、结果，不记消息和工具参数；只留最近 200 行。每个 Harness 自己按顺序提交
   let ledgerChain = Promise.resolve();
   function ledger(ev, tool, sid, result, detail) {
     ledgerChain = ledgerChain.then(() =>
-      relay("ledger", { name: ID, ev, tool, sid, result, detail, turn: false }),
+      relay("ledger", { name: ID, ev, tool: tool.toLowerCase().slice(0, 60), sid, result, detail, turn: false }),
     ).catch(() => {});   // 记录写不了不能影响插件本身
   }
 
-  ctx.on("agent/created", ({ agent }) => { state("idle", "SessionStart", agent?.id ?? ""); });
+  ctx.on("agent/created", ({ agent } = {}) => { state("idle", "SessionStart", agent?.id ?? ""); });
   ctx.on("agent/pre-step", async ({ agent, messages }, next) => {
     if (messages?.length) {
       tools = 0;
@@ -237,6 +286,8 @@ export function apply(ctx, config = {}) {
     let who = ID;
     try { const r = session.requestContext?.(); if (r?.provider || r?.model) who = characterFor(r.provider, r.model, custom, petDir); } catch {}
     const now = Date.now() / 1000;
+    if (ev === "Stop") activeSessions.delete(session.id);
+    else activeSessions.set(session.id, { who, ts: now });
     updateSession({
       who,
       sid: session.id,
@@ -279,6 +330,131 @@ export function apply(ctx, config = {}) {
   });
   ctx.on("subagent/end", info => state("thinking", "SubagentStop", info?.parentSessionId ?? ""));
 
+  // ---- Web 端上下文与标签页焦点探针 ----
+  // 仅在 dsh web 存在 webServer 且非 desktop profile 时启用；全链路动态读取监听端口，不硬编码 3080 或 8877。
+  // 焦点探针默认仅对本机回环监听开启，避免远程部署时外部访问者触发本机桌宠切换。
+  const tabs = new Map();
+  let focusTimer = null;
+  function flushFocus() {
+    const nowSec = Date.now() / 1000;
+    for (const [tid, info] of tabs.entries()) {
+      if (nowSec - info.ts > FOCUS_STALE_SEC) tabs.delete(tid);
+    }
+    let activeTab = null;
+    for (const info of tabs.values()) {
+      if (info.focused && (!activeTab || info.ts >= activeTab.ts)) activeTab = info;
+    }
+    if (activeTab?.title) lastWebTitle = activeTab.title;
+    if (activeTab?.clientUrl) lastClientUrl = activeTab.clientUrl;
+    return update("focus", {
+      ...webMeta(), clientUrl: lastClientUrl, focused: Boolean(activeTab),
+    });
+  }
+  function scheduleFocus(delayMs = 150) {
+    if (focusTimer) return;
+    focusTimer = setTimeout(() => { focusTimer = null; flushFocus(); }, delayMs);
+  }
+  function currentAdvertisedUrl() {
+    let advertised = "";
+    try { advertised = webAppRef?.getAdvertisedUrl?.() || ""; } catch {}
+    let origin = "";
+    try { origin = webServerRef?.getOrigin?.() || ""; } catch {}
+    return resolveWebUrl({ configUrl: config.webUrl, advertisedUrl: advertised, origin });
+  }
+  function attachWebSurface(sub) {
+    const ws = sub.webServer;
+    if (!ws || profileName === "desktop") return;
+    sub.effect(() => {
+      webServerRef = ws;
+      writeHost();
+      flushFocus();   // 依 tabs 真实状态写入，避免热重载或延迟挂载时覆盖已聚焦标签页
+      const disposers = [];
+      const allowFocus = config.webFocus !== false && isLoopbackHost(String(ws.host || ""));
+      if (allowFocus) {
+        try {
+          if (typeof ws.register === "function") {
+            const unreg = ws.register({
+              kind: "exact",
+              path: FOCUS_PATH,
+              auth: "required",
+              handler: async (req, res) => {
+                if (req.method !== "POST") { res.statusCode = 405; res.end(); return; }
+                const headers = req.headers || {};
+                if (!isAllowedFocusOrigin(headers.origin, headers.host)) { res.statusCode = 403; res.end(); return; }
+                const ctype = String(headers["content-type"] || "").toLowerCase();
+                if (!ctype.includes("application/json")) { res.statusCode = 415; res.end(); return; }
+                let size = 0;
+                const chunks = [];
+                try {
+                  for await (const chunk of req) {
+                    const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(String(chunk), "utf8");
+                    size += buf.byteLength;
+                    if (size > MAX_FOCUS_BODY_BYTES) { res.statusCode = 413; res.end(); return; }
+                    chunks.push(buf);
+                  }
+                } catch {
+                  // 页面卸载（beforeunload）或客户端中途断流时安静结束，避免在 dsh 控制台刷 warn
+                  if (!res.writableEnded && !res.destroyed) { res.statusCode = 400; res.end(); }
+                  return;
+                }
+                let payload;
+                try { payload = JSON.parse(Buffer.concat(chunks).toString("utf8")); } catch { res.statusCode = 400; res.end(); return; }
+                const tabId = typeof payload?.tabId === "string" && payload.tabId.trim() ? payload.tabId.trim().slice(0, 80) : "";
+                if (!tabId) { res.statusCode = 400; res.end(); return; }
+                const focused = Boolean(payload?.focused);
+                const title = typeof payload?.title === "string" ? payload.title.trim().slice(0, 120) : "";
+                // 只记录无凭据的根路径（含 --public-url 子路径），不把具体会话子路径落盘
+                const basePath = focusEndpoint(currentAdvertisedUrl()).slice(0, -FOCUS_PATH.length) || "/";
+                const clientUrl = sanitizeLoopbackClientUrl(payload?.origin, basePath);
+                if (focused) {
+                  tabs.set(tabId, { focused: true, title, clientUrl, ts: Date.now() / 1000 });
+                  if (title) lastWebTitle = title;
+                } else {
+                  if (title && tabs.has(tabId)) lastWebTitle = title;
+                  tabs.delete(tabId);
+                }
+                if (clientUrl && clientUrl !== lastClientUrl) { lastClientUrl = clientUrl; writeHost(); }
+                scheduleFocus(120);
+                res.statusCode = 204;
+                res.end();
+              },
+            });
+            if (typeof unreg === "function") disposers.push(unreg);
+          }
+          if (typeof sub.on === "function") {
+            const off = sub.on("webserver/index-inject", (table) => {
+              if (!Array.isArray(table)) return;
+              const ep = focusEndpoint(currentAdvertisedUrl());
+              table.push({ kind: "script", placement: "body", text: buildFocusScript(ep) });
+            });
+            if (typeof off === "function") disposers.push(off);
+          }
+        } catch (e) {
+          ctx.logger?.warn?.(`crosspet: 注册 Web 焦点探针失败 ${String(e?.message ?? e)}`);
+        }
+      }
+      return () => {
+        if (focusTimer) { clearTimeout(focusTimer); focusTimer = null; }
+        tabs.clear();
+        for (const d of disposers) { try { d(); } catch {} }
+        update("focus", null);
+        if (webServerRef === ws) webServerRef = null;
+      };
+    }, "crosspet: web surface");
+  }
+  try { ctx.inject(["webServer"], attachWebSurface); } catch {}
+  try {
+    ctx.inject(["webApp"], (sub) => {
+      if (profileName === "desktop") return;
+      sub.effect(() => {
+        webAppRef = sub.webApp;
+        writeHost();
+        flushFocus();
+        return () => { if (webAppRef === sub.webApp) webAppRef = null; };
+      }, "crosspet: web app url");
+    });
+  } catch {}
+
   // ---- 余额 ----
   // 两条路，都是 Harness 官方接口，Key / 登录凭据都只在 Harness 内部使用，插件只拿到余额数字：
   // 1. 配置了 API Key（模型页填的 sk-…）：用凭据接口取 Key，调官方余额接口（值只在内存里用，不写盘、不打日志）
@@ -304,10 +480,12 @@ export function apply(ctx, config = {}) {
   const OFFICIAL = new Set(["deepseek-account", "deepseek-official",
     ...(Array.isArray(config.officialProviders) ? config.officialProviders.filter((p) => typeof p === "string" && p) : [])]);
   let lastQuota = null;
+  // 发送第一条路由前，由 relay 对照上次的服务商判断。之后只上报本进程的余额或隐藏原因。
+  const writeQuota = (data) => update("quota", data, provider ? {} : { official: [...OFFICIAL] });
   function publishQuota() {
     // hidden：查没查到都写成空时，看得出是这条规矩藏的（#55：以前分不清是没查到还是故意不显示）
-    if (provider && !OFFICIAL.has(provider)) return writeJson(`${ID}-quota.json`, { lines: [], low: false, hidden: "provider", provider }).catch(() => {});
-    if (lastQuota) return writeJson(`${ID}-quota.json`, lastQuota).catch(() => {});
+    if (provider && !OFFICIAL.has(provider)) return writeQuota({ lines: [], low: false, hidden: "provider", provider });
+    if (lastQuota) return writeQuota(lastQuota);
     return Promise.resolve();
   }
   const setQuota = (q) => { lastQuota = q; return publishQuota(); };
@@ -367,7 +545,7 @@ export function apply(ctx, config = {}) {
       if (byKey === "ok" || byAccount === "ok") return;
       if (byKey === "no-key" && ["no-account", "not-signed-in"].includes(byAccount)) {
         // 两样都没有：名牌上说清楚怎么办，别一声不吭
-        await setQuota({ lines: ["余额：请在 Harness 登录账号或填 API Key"], low: false });
+        await setQuota({ lines: ["余额：请在 Harness 登录账号或填 API Key"], low: false, missing: "credentials" });
         return;
       }
       ctx.logger?.warn?.(`crosspet: 查余额失败（API Key：${byKey}，账号：${byAccount}）`);

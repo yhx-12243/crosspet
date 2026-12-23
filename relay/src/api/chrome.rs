@@ -42,6 +42,7 @@ fn output(prefix: &[u8], res: &[u8]) -> io::Result<()> {
 #[serde(tag = "type")]
 enum Request {
     Write(super::write::WriteRequest),
+    DeepseekUpdate(super::deepseek::DeepseekUpdateRequest),
     Ledger(super::ledger::LedgerRequest),
     SessionUpdate(super::session::SessionUpdateRequest),
     SessionDrop(super::session::SessionDropRequest),
@@ -56,6 +57,7 @@ pub fn main_inner() -> JkmxJsonResponse {
     let bytes = input()?;
     match serde_json::from_slice(&bytes)? {
         Request::Write(req) => super::write::main(req),
+        Request::DeepseekUpdate(req) => super::deepseek::main(req, now),
         Request::Ledger(req) => super::ledger::main(req, now),
         Request::SessionUpdate(req) => super::session::update(req),
         Request::SessionDrop(req) => super::session::𝑑𝑟𝑜𝑝(req),

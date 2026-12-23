@@ -6,7 +6,7 @@ use std::{
 };
 
 use compact_str::CompactString;
-use hashbrown::HashMap;
+use hashbrown::{HashMap, hash_map::Entry};
 use http::StatusCode;
 use rmcp::schemars;
 use serde::{Deserialize, Serialize};
@@ -63,7 +63,7 @@ impl State {
             ["Stop", "AfterAgent", "UserPromptSubmit", "BeforeAgent"];
 
         // 异步工具弹框就返回，桌宠轮询前可能已换了工具。只捎带原时间供提示音去重，不延长举牌动作。
-        if self.async_ask_ts.is_none() && !TURN_BOUNDARIES.contains(&self.event.as_str()) {
+        if self.async_ask_ts.is_none() && !TURN_BOUNDARIES.contains(&&*self.event) {
             self.async_ask_ts = previous
                 .async_ask_ts
                 .filter(|&asked| (0.0..5.0).contains(&(self.ts - asked)));
@@ -78,10 +78,10 @@ impl State {
     }
 
     fn merge(&mut self, previous: Option<&mut Self>) {
+        const COMPRESS_SUBAGENT: [&str; 4] =
+            ["PreCompact", "PostCompact", "SubagentStart", "SubagentStop"];
         // Cursor 和 DeepSeek 直接用事件名，钩子和 mod 还会在 Stop 里捎带手动压缩的 PostCompact。
-        if self.recent.is_empty()
-            && matches!(self.event.as_str(), "PreCompact" | "PostCompact" | "SubagentStart" | "SubagentStop")
-        {
+        if self.recent.is_empty() && COMPRESS_SUBAGENT.contains(&&*self.event) {
             self.recent.push(Phase {
                 event: self.event.clone(), ts: self.ts, turn: self.turn.clone(),
             });
@@ -157,15 +157,26 @@ pub fn update(SessionUpdateRequest { who, sid, change, client }: SessionUpdateRe
     f.lock()?;
 
     let mut sessions: HashMap<CompactString, State> = serde_json::from_reader(BufReader::new(&f)).unwrap_or_default();
-    let phase_only = matches!(change, Change::Phase(_));
-    match change {
+    let (phase_only, sid) = match change {
         Change::State(mut state) => {
             if state.client.is_empty() {
                 state.client = client;
             }
             sessions.retain(|_, st| state.ts - st.ts <= SESSION_KEEP);
-            state.merge(sessions.get_mut(&sid));
-            sessions.insert(sid.clone(), state);
+            let entry = sessions.entry(sid);
+            let entry = match entry {
+                Entry::Occupied(mut previous) => {
+                    let prev = previous.get_mut();
+                    state.merge(Some(prev));
+                    *prev = state;
+                    previous
+                }
+                Entry::Vacant(vacant) => {
+                    state.merge(None);
+                    vacant.insert_entry(state)
+                }
+            };
+            (false, core::ptr::from_ref(&**entry.key()))
         }
         Change::Phase(phase) => {
             let Some(card) = sessions.get_mut(&sid) else {
@@ -177,8 +188,10 @@ pub fn update(SessionUpdateRequest { who, sid, change, client }: SessionUpdateRe
             let now = phase.ts.max(card.ts);
             card.recent.push(phase);
             card.trim_recent(now);
+            (true, core::ptr::from_ref(&*sid))
         }
-    }
+    };
+    let sid = CompactString::const_new(unsafe { &*sid });
 
     (&f).rewind()?;
     serde_json::to_writer(BufWriter::new(&f), &sessions)?;

@@ -1,4 +1,5 @@
-use core::{ascii::Char, fmt, io};
+use core::{ascii::Char, fmt, io, time::Duration};
+use std::time::SystemTime;
 
 use serde::{Deserialize, Deserializer, Serialize, Serializer, de::Error, ser::SerializeMap};
 use serde_json::Serializer as JSerializer;
@@ -147,4 +148,40 @@ where
     S: Serializer,
 {
     serializer.serialize_str(ascii.as_str())
+}
+
+#[inline]
+pub fn JsDuration<S>(dur: &Duration, serializer: S) -> Result<S::Ok, S::Error>
+where
+    S: serde::Serializer,
+{
+    serializer.serialize_u128(dur.as_millis())
+}
+
+pub fn JsDurationD<'de, D>(deserializer: D) -> Result<Duration, D::Error>
+where
+    D: Deserializer<'de>,
+{
+    let millis = u128::deserialize(deserializer)?;
+    let Ok(secs) = u64::try_from(millis / 1000) else {
+        return Err(D::Error::custom("duration is too large"));
+    };
+    let subsec_millis = unsafe { (millis % 1000).unchecked_cast::<u32>() };
+    let subsec_nanos = subsec_millis * 1_000_000;
+    Ok(Duration::new(secs, subsec_nanos))
+}
+
+#[inline]
+pub fn JsTime<S>(time: &SystemTime, serializer: S) -> Result<S::Ok, S::Error>
+where
+    S: serde::Serializer,
+{
+    JsDuration(unsafe { &*core::ptr::from_ref(time).cast() }, serializer)
+}
+
+pub fn JsTimeD<'de, D>(deserializer: D) -> Result<SystemTime, D::Error>
+where
+    D: Deserializer<'de>,
+{
+    JsDurationD(deserializer).map(|dur| unsafe { core::mem::transmute(dur) })
 }

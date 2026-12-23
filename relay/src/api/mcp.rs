@@ -193,6 +193,17 @@ impl Crosspet {
     }
 
     #[tool(
+        description = include_str!("mcp/deepseek_update.md"),
+        output_schema = unsafe { OUTPUT_SCHEMAS.get_unchecked() }.null.clone(),
+    )]
+    fn deepseek_update(
+        Now(now): Now,
+        Parameters(req): Parameters<super::deepseek::DeepseekUpdateRequest>,
+    ) -> impl Future<Output = CallToolResult> {
+        spawn_blocking(move || super::deepseek::main(req, now)).map(to_call_tool_result)
+    }
+
+    #[tool(
         description = include_str!("mcp/ledger.md"),
         output_schema = unsafe { OUTPUT_SCHEMAS.get_unchecked() }.null.clone(),
     )]

@@ -13,7 +13,7 @@ import time
 # 每条事件都带 Cursor 里选的模型（model / model_id）：按它换成对应的角色，和 crosspet-hook.py 的多模型宿主一样。
 # 认不出的模型（Cursor 自家的 Composer、Auto……）用接入时指定的角色（命令末尾的参数），没指定就由当前角色来演
 FALLBACK = sys.argv[1] if len(sys.argv) > 1 else None
-ROOT = Path(os.getenv('CROSSPET_DATA_DIR') or Path.home() / 'Library/Application Support/CrossPet')
+ROOT = Path(os.getenv('CROSSPET_DATA_DIR', Path.home() / 'Library/Application Support/CrossPet'))
 
 # 多桌宠按客户端分：会话条目带 client，另写 <角色>@cursor-state.json（同 crosspet-hook.py 的 detect_client）
 CLIENT = 'cursor'
