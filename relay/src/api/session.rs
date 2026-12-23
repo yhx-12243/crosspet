@@ -125,13 +125,11 @@ pub struct SessionDropRequest {
 
 // 结束一条对话后，Cursor 仍要演另一条正在工作的对话，姿态和轮次必须来自同一张卡。
 pub(super) fn active(who: &str, client: &str) -> JkmxJsonResponse {
-    let f = match File::open(dir::base_with::<"-sessions.json">(who)) {
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-            return JkmxJsonResponse::Response(StatusCode::OK, BYTES_NULL);
-        }
-        file => file?,
-    };
+    let target = dir::base_with::<"-sessions.json">(who);
+
+    let f = File::open(target)?;
     f.lock_shared()?;
+
     let cards: HashMap<CompactString, State> = serde_json::from_reader(BufReader::new(&f))?;
     let active = cards.iter()
         .filter(|(_, s)| s.client == client
