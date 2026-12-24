@@ -282,6 +282,7 @@ def claude_mod(install: bool) -> None:
         if CLAUDE_MOD_DIR.exists():
             shutil.rmtree(CLAUDE_MOD_DIR)
             print(f"  已删除 {CLAUDE_MOD_DIR}")
+        (STATE_DIR / "claude-quota.json").unlink(missing_ok=True)   # 额度只有 mod 会写，留着桌宠会一直显示旧数字
     if dirs:
         env["CLAUDE_CODE_PLUGIN_DIRS"] = os.pathsep.join(dirs)
     else:
