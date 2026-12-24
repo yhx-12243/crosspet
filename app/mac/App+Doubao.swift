@@ -67,8 +67,8 @@ final class DoubaoLog {
         default:
             guard live[session]?.remove(scene) != nil, live[session] == [] else { return }
             live[session] = nil
-            // 停下来的三种：答完、你点了停止、出错
-            write(field("receive_success") == "1" ? "happy" : field("cancel_source").isEmpty ? "oops" : "surprised", "Stop", session)
+            // 停下来的三种：答完、你点了停止（broken；cancel_source 只有其中一路会写）、出错（数字错误码）
+            write(field("receive_success") == "1" ? "happy" : field("receive_err") == "broken" ? "surprised" : "oops", "Stop", session)
         }
     }
 
