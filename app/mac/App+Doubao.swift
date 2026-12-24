@@ -7,14 +7,13 @@ final class DoubaoLog {
     private let dir = NSHomeDirectory() + "/Library/Application Support/Doubao/sdk_storage/log"
     private var offsets: [String: UInt64] = [:]
     private var primed = false
-    // 正在回答的会话。同一条消息，主窗口和启动器会各记一路，都结束了才算答完
-    private var live = Set<String>()
-    private var pose = ""
+    // 正在回答的会话 → 它的几路记录。同一条消息，主窗口和启动器会各记一路，都结束了才算答完
+    private var live: [String: Set<String>] = [:]
 
     func poll() {
         if !live.isEmpty, NSRunningApplication.runningApplications(withBundleIdentifier: "com.bot.pc.doubao").isEmpty {
-            live = []
-            write("sleeping", "SessionEnd", "")
+            live.keys.forEach { write("sleeping", "SessionEnd", $0) }
+            live = [:]
         }
         defer { primed = true }
         guard stateModified(at: dir) != nil, let names = try? FileManager.default.contentsOfDirectory(atPath: dir) else { return }
@@ -55,27 +54,39 @@ final class DoubaoLog {
             guard let key = line.range(of: "\"\(name)\":") else { return "" }
             return String(line[key.upperBound...].drop { $0 == "\"" }.prefix { $0 != "\"" && $0 != "," && $0 != "}" })
         }
-        let session = field("chat_session_id"), stream = session + field("chat_session_scene")
+        let session = field("chat_session_id"), scene = field("chat_session_scene")
         switch event {
         case "on_message_session_start":
-            live.insert(stream)
-            if live.count == 1 { write("listening", "UserPromptSubmit", session) }
+            if live[session] == nil { write("listening", "UserPromptSubmit", session) }
+            live[session, default: []].insert(scene)
         case "on_message_receiving_start":
-            if pose == "listening" { write("writing", "PreToolUse", session) }
+            if live[session]?.count == 1 { write("writing", "PreToolUse", session) }
         case "deep_thinking_progress_show":
-            if !live.isEmpty { write("thinking", "PreInvocation", session) }
+            // 这条没有会话编号，算在正在回答的那个头上
+            if let session = live.keys.first { write("thinking", "PreInvocation", session) }
         default:
-            guard live.remove(stream) != nil, live.isEmpty else { return }
+            guard live[session]?.remove(scene) != nil, live[session] == [] else { return }
+            live[session] = nil
             // 停下来的三种：答完、你点了停止、出错
             write(field("receive_success") == "1" ? "happy" : field("cancel_source").isEmpty ? "oops" : "surprised", "Stop", session)
         }
     }
 
+    /// 和钩子一样写三份：按角色的、按客户端的（多桌宠时额外那只读它）、会话表（决定那只出不出来，TRAE 的会话也记在里面）
     private func write(_ pose: String, _ event: String, _ session: String) {
-        self.pose = pose
-        let state: [String: Any] = ["pose": pose, "event": event, "tool": "", "ts": Date().timeIntervalSince1970, "host": "doubao",
-                                    "session": session, "turn": "", "source": "doubao-log", "originClient": "doubao"]
-        guard let data = try? JSONSerialization.data(withJSONObject: state) else { return }
-        try? data.write(to: stateDir.appendingPathComponent("doubao-state.json"), options: .atomic)
+        let now = Date().timeIntervalSince1970
+        let state: [String: Any] = ["pose": pose, "event": event, "tool": "", "ts": now, "host": "doubao", "session": session,
+                                    "turn": "", "source": "doubao-log", "originClient": "doubao", "client": "doubao"]
+        save(state, "doubao-state.json")
+        save(state, "doubao@doubao-state.json")
+        let old = (try? Data(contentsOf: stateDir.appendingPathComponent("doubao-sessions.json"))).flatMap { try? JSONSerialization.jsonObject(with: $0) }
+        var sessions = (old as? [String: [String: Any]] ?? [:]).filter { now - ($0.value["ts"] as? Double ?? 0) < 600 }
+        sessions[session] = event == "SessionEnd" ? nil : ["pose": pose, "event": event, "ts": now, "client": "doubao", "source": "doubao-log", "turn": ""]
+        save(sessions, "doubao-sessions.json")
+    }
+
+    private func save(_ object: [String: Any], _ name: String) {
+        guard let data = try? JSONSerialization.data(withJSONObject: object) else { return }
+        try? data.write(to: stateDir.appendingPathComponent(name), options: .atomic)
     }
 }
