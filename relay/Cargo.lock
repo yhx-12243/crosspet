@@ -208,7 +208,7 @@ dependencies = [
 
 [[package]]
 name = "crosspet-relay"
-version = "1.4.5+3"
+version = "1.4.5+4"
 dependencies = [
  "axum",
  "bytes",

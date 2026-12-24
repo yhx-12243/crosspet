@@ -9,6 +9,7 @@ final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate {
     var timer: Timer?
     var pointerTimer: Timer?
     var quotaTimer: Timer?
+    let doubaoLog = DoubaoLog()
     var followEventGeneration: UInt64 = 0
     var ready = false {
         didSet { if ready != oldValue { followEventGeneration &+= 1 } }
