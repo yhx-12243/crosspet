@@ -179,6 +179,8 @@ where
     JsDuration(unsafe { &*core::ptr::from_ref(time).cast() }, serializer)
 }
 
+#[allow(clippy::transmute_undefined_repr)]
+#[inline]
 pub fn JsTimeD<'de, D>(deserializer: D) -> Result<SystemTime, D::Error>
 where
     D: Deserializer<'de>,

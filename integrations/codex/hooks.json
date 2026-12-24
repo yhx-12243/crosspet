@@ -17,7 +17,7 @@
           {
             "type": "command",
             "command": "python3 \"$HOME/Library/Application Support/CrossPet/crosspet-hook.py\" gpt",
-            "timeout": 5
+            "timeout": 3
           }
         ]
       }

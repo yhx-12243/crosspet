@@ -28,3 +28,15 @@ Palette: festive crimson red, warm cream white, antique gold, and Gemini's signa
 - edge_left_peek: Leaning out further from the LEFT border like a curious cat in her crimson fur-trimmed capelet, ears perked straight forward, head tilted, one paw-hand raised from the fur-trimmed sleeve as if about to bat at the cursor, playful ":3" mouth, golden frog-button tassels swaying and fluffy tail curled up.
 - edge_right: Same as edge_left but she is hiding beyond the RIGHT border and peeking in toward the left: the right border cuts through her body, the near paw-hand gripping the right border with white fur cuffs visible. Same festive capelet, expression, and curling tail.
 - edge_right_peek: Leaning out further from the RIGHT border like a curious cat in her crimson fur-trimmed capelet, ears perked straight forward, head tilted, one paw-hand raised from the fur-trimmed sleeve as if about to bat at the cursor, playful ":3" mouth, golden frog-button tassels swaying and fluffy tail curled up.
+- idle-3: Sitting with legs crossed in a folding camp chair, holding a single warm mug. Steam rises from the mug beside a glowing camping lantern on a folding table.
+- hum: Eyes closed, sitting and holding her warm drink with both hands.
+- greet_night: Dozing off with her head resting on a large travel backpack, no floating letters.
+- forgiven: Enjoying a skewer of dango with eyes closed, rosy cheeks.
+- greet_noon: Taking a bite of a fish-shaped taiyaki.
+- greet_afternoon: Playing with a ball of red yarn.
+- reset: Presenting a glass jar full of glowing stars in both hands.
+- reset_nope: Amused, ears lowered, shrugging with empty palms.
+
+## 来源
+
+沿用 #93 的换装设定和 Gemini 性格。冬装来自 Baizhi-Angelica 的 hagemi-pet-agy #9、#18 与 Gemini500 的 #26，立绘参考 CrossPet 的 Gemini。投稿版另绘节日、补额、迷你小帮手等动作。授权见 characters/LICENSE.md。

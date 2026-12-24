@@ -208,7 +208,7 @@ dependencies = [
 
 [[package]]
 name = "crosspet-relay"
-version = "1.4.5+2"
+version = "1.4.5+3"
 dependencies = [
  "axum",
  "bytes",
@@ -779,7 +779,7 @@ checksum = "d902046e6a28a1e4c3cab97258a0ce11e994903f01c2d97a9447a0b3df85f4f6"
 [[package]]
 name = "rmcp"
 version = "3.17.0"
-source = "git+https://github.com/modelcontextprotocol/rust-sdk#09329ada7aa57ac25dbbda30a325f0abec982cbc"
+source = "git+https://github.com/modelcontextprotocol/rust-sdk#db36b894d5d0ab99be8104be0b1ee6b86cb2326c"
 dependencies = [
  "base64",
  "bytes",
@@ -813,7 +813,7 @@ dependencies = [
 [[package]]
 name = "rmcp-macros"
 version = "3.17.0"
-source = "git+https://github.com/modelcontextprotocol/rust-sdk#09329ada7aa57ac25dbbda30a325f0abec982cbc"
+source = "git+https://github.com/modelcontextprotocol/rust-sdk#db36b894d5d0ab99be8104be0b1ee6b86cb2326c"
 dependencies = [
  "darling",
  "proc-macro2",
