@@ -275,7 +275,7 @@ index 8b65620..d186d0c 100644
      /// Load session state for the given `session_id`.
      ///
 diff --git a/crates/rmcp/src/transport/streamable_http_server/tower.rs b/crates/rmcp/src/transport/streamable_http_server/tower.rs
-index 5072d23..ddbe20e 100644
+index 14ba732..7c2864e 100644
 --- a/crates/rmcp/src/transport/streamable_http_server/tower.rs
 +++ b/crates/rmcp/src/transport/streamable_http_server/tower.rs
 @@ -197,10 +197,10 @@ mod media_type_parsing_tests {
@@ -344,7 +344,7 @@ index 5072d23..ddbe20e 100644
  fn invalid_request_jsonrpc_response(
      id: Option<RequestId>,
      message: impl Into<Cow<'static, str>>,
-@@ -1654,98 +1633,23 @@ where
+@@ -1662,98 +1641,23 @@ where
          config: StreamableHttpServerConfig,
      ) -> Self {
          warn_on_portless_allowed_origins(&config.allowed_origins);
@@ -444,7 +444,7 @@ index 5072d23..ddbe20e 100644
              let stream = futures::stream::iter(first)
                  .chain(ReceiverStream::new(receiver))
                  .map(|message| {
-@@ -1757,7 +1661,6 @@ where
+@@ -1765,7 +1669,6 @@ where
                  self.config.sse_keep_alive,
                  self.config.cancellation_token.child_token(),
              )
@@ -452,7 +452,7 @@ index 5072d23..ddbe20e 100644
      }
  
      // The HTTP status must be known before opening an SSE stream.
-@@ -1930,151 +1833,7 @@ where
+@@ -1938,151 +1841,7 @@ where
          S: crate::ServerHandler + Send + 'static,
          M: SessionManager,
      {
@@ -605,7 +605,7 @@ index 5072d23..ddbe20e 100644
      }
  
      async fn restore_or_not_found(
-@@ -2108,14 +1867,11 @@ where
+@@ -2116,14 +1875,11 @@ where
          I: Clone,
          F: Future<Output = Result<T, M::Error>>,
      {
@@ -621,7 +621,7 @@ index 5072d23..ddbe20e 100644
                  }
                  Err(error) => return Err(internal_error_response(context)(error).into()),
              }
-@@ -2133,17 +1889,10 @@ where
+@@ -2141,17 +1897,10 @@ where
              return response.into_response();
          }
          let method = request.method().clone();
@@ -641,7 +641,7 @@ index 5072d23..ddbe20e 100644
              Method::DELETE if self.config.legacy_session_mode => self.handle_delete(request).await,
              _ => {
                  // Handle other methods or return an error
-@@ -2183,28 +1932,7 @@ where
+@@ -2191,28 +1940,7 @@ where
          let request_uses_legacy_protocol = is_legacy_request(None, request.headers())?;
          let legacy_request = self.config.legacy_session_mode && request_uses_legacy_protocol;
          if !legacy_request {
@@ -671,7 +671,7 @@ index 5072d23..ddbe20e 100644
          }
          // check session id
          let session_id = request
-@@ -2273,11 +2001,7 @@ where
+@@ -2281,11 +2009,7 @@ where
              )
              .await?;
          let stream = if let Some(retry) = self.config.sse_retry {
@@ -684,7 +684,7 @@ index 5072d23..ddbe20e 100644
              futures::stream::once(async move { priming })
                  .chain(stream)
                  .left_stream()
-@@ -2291,7 +2015,7 @@ where
+@@ -2299,7 +2023,7 @@ where
          ))
      }
  
@@ -693,7 +693,7 @@ index 5072d23..ddbe20e 100644
      where
          B: Body + Send + 'static,
          B::Error: Display,
-@@ -2339,6 +2063,7 @@ where
+@@ -2347,6 +2071,7 @@ where
              Ok(message) => message,
              Err(response) => return Ok(response),
          };
@@ -701,7 +701,7 @@ index 5072d23..ddbe20e 100644
          let request_id = match &message {
              ClientJsonRpcMessage::Request(request) => Some(request.id.clone()),
              _ => None,
-@@ -2444,7 +2169,7 @@ where
+@@ -2452,7 +2177,7 @@ where
                  validate_standard_headers(&part.headers, &message, |name| self.tool_schema(name))?;
                  // Capture init params for external store persistence before
                  // extensions are injected (which would require Clone).
@@ -710,7 +710,7 @@ index 5072d23..ddbe20e 100644
                      ClientJsonRpcMessage::Request(req) => {
                          let ClientRequest::InitializeRequest(init_req) = &req.request else {
                              return Err(session_id_required_response().into());
-@@ -2455,14 +2180,8 @@ where
+@@ -2463,14 +2188,8 @@ where
                              init_req.params.protocol_version.as_str(),
                              Some(req.id.clone()),
                          )?;
@@ -725,7 +725,7 @@ index 5072d23..ddbe20e 100644
                      }
                      _ => {
                          return Err(session_id_required_response().into());
-@@ -2492,22 +2211,6 @@ where
+@@ -2500,22 +2219,6 @@ where
                      .await
                      .map_err(internal_error_response("create stream"))?;
                  // Persist session state to external store after a successful handshake.
@@ -748,7 +748,7 @@ index 5072d23..ddbe20e 100644
                  let stream =
                      futures::stream::once(async move { ServerSseMessage::from_message(response) });
                  // Prepend priming event if sse_retry configured
-@@ -2682,20 +2385,8 @@ where
+@@ -2690,20 +2393,8 @@ where
              .await
              .map_err(internal_error_response("check session"))?;
          if !has_session {
@@ -769,7 +769,7 @@ index 5072d23..ddbe20e 100644
          }
          // Validate MCP-Protocol-Version header (per 2025-06-18 spec)
          validate_protocol_version_header(request.headers(), false)?;
-@@ -2706,11 +2397,6 @@ where
+@@ -2714,11 +2405,6 @@ where
              .map_err(internal_error_response("close session"))?;
          // Remove from external store: a DELETE means the client intentionally
          // ends the session, so the store entry is no longer needed.

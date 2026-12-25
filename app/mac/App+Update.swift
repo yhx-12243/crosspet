@@ -8,7 +8,7 @@ extension App {
     // 每 3 小时（和电脑醒来时）查一次 GitHub 上最新的 Release（只读公开的版本号，不发送任何数据）。
     // 自己 fork 的话改这里的仓库名。
     // 完整版本号（测试版带后缀，如 1.2.5-beta.1）存在自定义字段里；CFBundleShortVersionString 按苹果要求只放数字部分
-    var currentVersion: String { "1.4.5+6" }
+    var currentVersion: String { "1.4.5+7" }
 
     /// 语义化版本比较：先比 主.次.补丁；一样时正式版比测试版新（1.2.4 < 1.2.5-beta.1 < 1.2.5-beta.2 < 1.2.5）
     static func isNewer(_ tag: String, than current: String) -> Bool {
@@ -181,7 +181,9 @@ extension App {
         // 辅助窗口刚打开就关闭时，迟到的导航完成回调不能重新初始化主桌宠。
         guard webView === web else { return }
         ready = true
+        importingSave = false
         initCloudSyncTimers()
+        js(adoptSaveCode())   // 导入过存档：编号没见过就整份换掉，要在合并备份之前
         js("restoreFriendship(\(savedFriendshipJSON()))")   // 在 init（loadCharacters 里）之前：init 发给设置页的友谊行就是并好的
         js("restoreNotebook(\(savedNotebookJSON()))")       // 小本子同上（init 完页面看要不要补算）
         js(restorePluginsCode())   // 插件启用名单和数据同上，要在 init 建插件管理器之前

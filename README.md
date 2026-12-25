@@ -261,7 +261,7 @@ Claude 换上了「圣女」的长袍：白色长裙、带回纹边的黑披风�
 - **Gemini · 反重力**：浅蓝紫双马尾配白色水手服、蓝色背带裙，戴着会发光的猫耳耳机。轻得头发、裙摆和尾巴总往上飘；尾巴像第三只手，帮忙拉箱子、拿插头，大活干完高高举起一颗彩虹星星。
 - **Claude · 驯鹿暖冬**：小鹿角发箍、挂着金铃铛的红格子围巾、牛角扣毛绒大衣，还是抱着那本书。被摸头时要扶一下歪掉的鹿角，闹别扭时把围巾拉高挡住嘴。
 - **GPT · 圣诞奇迹**：白龙女王的红绿金礼服和小金冠，手里的礼盒住着一只小白龙。小龙什么都爱学她，还会踩到回车键；话少的她嘴上嫌弃，其实很宠它。脚边的迷你小帮手也是这只小龙。
-- **Gemini · 贺岁冬装**：红斗篷镶着白绒边，裙摆绣着梅花。闲下来时，她会坐在折叠椅上捧着热茶，身旁亮着一盏露营灯。
+- **Gemini · 贺岁冬装**（社区创作）：红斗篷镶着白绒边，裙摆绣着梅花。闲下来时，她会坐在折叠椅上捧着热茶，身旁亮着一盏露营灯。
 
 ## 皮肤：送礼小鲸 DeepSeek、圣诞领航员 Gemini
 
@@ -350,7 +350,6 @@ DeepSeek 和 GLM 是对手，会趁对方不在上门捣乱：用 GLM 时，Deep
 - **反重力 Gemini**：CrossPet 在「Gemini 娘」基础上的二创皮肤；造型和服装参考「谷歌gemini吧」的「Gemini 4 Carbon」设定图（作者同意非商用使用），感谢原作者。
 - **驯鹿暖冬 Claude**：CrossPet 在「Claude 娘」基础上的二创皮肤，同样按 CC BY-NC-SA 4.0 授权。
 - **圣诞奇迹 GPT**：CrossPet 在「御姐白龙」基础上的二创皮肤，同样按 CC BY-NC-SA 4.0 授权。
-- **贺岁冬装 Gemini**：CrossPet 在「Gemini 娘」基础上的二创皮肤，同样按 CC BY-NC-SA 4.0 授权（贺岁冬装立绘由 [@Baizhi-Angelica](https://github.com/Baizhi-Angelica) 贡献自 [hagemi-pet-agy#8](https://github.com/KCFindstr/hagemi-pet-agy/issues/8) / [#9](https://github.com/KCFindstr/hagemi-pet-agy/pull/9)）。
 - **送礼小鲸 DeepSeek**：CrossPet 在「大肥鱼」基础上的二创皮肤，同样按 CC BY-NC-SA 4.0 授权。
 - **圣诞领航员 Gemini**：CrossPet 在「Gemini 娘」基础上的二创皮肤，同样按 CC BY-NC-SA 4.0 授权。
 
