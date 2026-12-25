@@ -35,7 +35,7 @@ pub struct Turn {
     #[allow(clippy::struct_field_names)]
     turn: CompactString,
     done: bool,
-    finished: SmallVec<[CompactString; 4]>,
+    finished: SmallVec<CompactString, 4>,
     children: Option<HashMap<u64, Self>>,
     ts: u128,
 }
