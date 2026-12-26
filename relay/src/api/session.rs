@@ -258,7 +258,7 @@ pub fn 𝑑𝑟𝑜𝑝(SessionDropRequest { who, sid }: SessionDropRequest) -> 
 }
 
 pub async fn update_http(req: JsonReqult<SessionUpdateRequest>) -> JkmxJsonResponse {
-    tokio::task::spawn_blocking(move || -> JkmxJsonResponse { update(req?.0) }).await?
+    tokio::task::spawn_blocking(move || update(req?.0)).await?
 }
 
 pub async fn drop_http(req: JsonReqult<SessionDropRequest>) -> JkmxJsonResponse {

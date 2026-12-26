@@ -8,7 +8,12 @@ use rmcp::schemars;
 use serde::{Deserialize, Serialize};
 
 use super::write;
-use crate::libs::{dir, request::JsonReqult, response::JkmxJsonResponse, serde::{JsTime, JsTimeD}};
+use crate::libs::{
+    dir,
+    request::JsonReqult,
+    response::JkmxJsonResponse,
+    serde::{JsTime, JsTimeD},
+};
 
 #[derive_const(Deserialize, schemars::JsonSchema)]
 #[schemars(extend("type" = "object"))]

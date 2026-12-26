@@ -18,7 +18,7 @@ use http_body_util::combinators::BoxBody;
 use include_json::include_json;
 use rmcp::{
     handler::server::{common::FromContextPart, tool::ToolCallContext, wrapper::Parameters},
-    model::{CallToolResult, ContentBlock, JsonObject, object},
+    model::{CallToolResult, ContentBlock, JsonObject},
     tool, tool_router,
     transport::{
         StreamableHttpServerConfig, StreamableHttpService,
@@ -311,12 +311,29 @@ impl Service<Request> for CrosspetService {
 }
 
 pub fn router() -> CrosspetService {
+    fn mk(result: Value, error: Value) -> Arc<JsonObject> {
+        let mut code = JsonObject::new();
+        code.insert("const".to_owned(), Value::Number(200u64.into()));
+        let mut properties = JsonObject::new();
+        properties.insert("code".to_owned(), Value::Object(code));
+        properties.insert("result".to_owned(), result);
+        let mut inner = JsonObject::new();
+        inner.insert("properties".to_owned(), Value::Object(properties));
+        inner.insert("required".to_owned(), Value::Array(vec![Value::String("code".to_owned()), Value::String("result".to_owned())]));
+        inner.insert("type".to_owned(), "object".into());
+        let mut res = JsonObject::new();
+        res.insert("$schema".to_owned(), "https://json-schema.org/draft/2020-12/schema".into());
+        res.insert("oneOf".to_owned(), Value::Array(vec![Value::Object(inner), error]));
+        Arc::new(res)
+    }
+
+    let error = include_json!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/api/mcp/error.json"));
     let output_schemas = OutputSchemas {
-        null: Arc::new(object(include_json!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/api/mcp/null.json")))),
-        model: Arc::new(object(include_json!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/api/mcp/model.json")))),
-        turn_gate: Arc::new(object(include_json!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/api/mcp/turn_gate.json")))),
-        turn_tools: Arc::new(object(include_json!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/api/mcp/turn_tools.json")))),
-        prev: Arc::new(object(include_json!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/api/mcp/prev.json")))),
+        null: mk(include_json!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/api/mcp/null.json")), error.clone()),
+        model: mk(include_json!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/api/mcp/model.json")), error.clone()),
+        turn_gate: mk(include_json!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/api/mcp/turn_gate.json")), error.clone()),
+        turn_tools: mk(include_json!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/api/mcp/turn_tools.json")), error.clone()),
+        prev: mk(include_json!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/api/mcp/prev.json")), error),
     };
     OUTPUT_SCHEMAS.get_or_init(|| output_schemas);
 

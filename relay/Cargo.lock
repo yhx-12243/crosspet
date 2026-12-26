@@ -82,7 +82,7 @@ checksum = "1505bd5d3d116872e7271a6d4e16d81d0c8570876c8de68093a09ac269d8aac0"
 [[package]]
 name = "axum"
 version = "0.8.9"
-source = "git+https://github.com/tokio-rs/axum#6627d33b94464b7393b243dc6ed6d928e4a2e4e7"
+source = "git+https://github.com/tokio-rs/axum#de3d9b5265bcf389a9e3a2763fec1b3768c56bc1"
 dependencies = [
  "axum-core",
  "bytes",
@@ -115,7 +115,7 @@ dependencies = [
 [[package]]
 name = "axum-core"
 version = "0.5.6"
-source = "git+https://github.com/tokio-rs/axum#6627d33b94464b7393b243dc6ed6d928e4a2e4e7"
+source = "git+https://github.com/tokio-rs/axum#de3d9b5265bcf389a9e3a2763fec1b3768c56bc1"
 dependencies = [
  "bytes",
  "futures-core",
@@ -234,7 +234,7 @@ dependencies = [
  "serde",
  "serde_json",
  "serde_path_to_error",
- "smallvec 2.0.0",
+ "smallvec",
  "soft-canonicalize",
  "tokio",
  "tower-service",
@@ -503,7 +503,7 @@ dependencies = [
  "httpdate",
  "itoa",
  "pin-project-lite",
- "smallvec 1.16.7",
+ "smallvec",
  "tokio",
 ]
 
@@ -662,7 +662,7 @@ checksum = "9cfff060068cc18aa7815010fcaf80c68c7fb9e85fc7f5c0f9bf142c21d19826"
 dependencies = [
  "libc",
  "redox_syscall",
- "smallvec 1.16.7",
+ "smallvec",
  "windows-link 0.2.1",
 ]
 
@@ -686,9 +686,9 @@ checksum = "f120c8d5021b34abd2f2ffd7ee96687cbcd6c54a3e68d86b6169f4a5cd480ffe"
 
 [[package]]
 name = "proc-macro2"
-version = "1.0.107"
+version = "1.0.109"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "985e7ec9bb745e6ce6535b544d84d6cd6f7ad8bd711c398938ae983b91a766d9"
+checksum = "34611df00ec4384840ce3db3961b9140195898b223594a99760834a95c39a2b0"
 dependencies = [
  "unicode-ident",
 ]
@@ -962,12 +962,6 @@ checksum = "0c790de23124f9ab44544d7ac05d60440adc586479ce501c1d6d7da3cd8c9cf5"
 
 [[package]]
 name = "smallvec"
-version = "1.16.7"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a45c9b37f353e2af7d6d19bee9af91fb0c46dec0cdf92fa014e882ee916cb56b"
-
-[[package]]
-name = "smallvec"
 version = "2.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "67e30a71d94fb456138fe66a47afec4a944113e0ae911e6f58237c089ed39915"
@@ -1138,7 +1132,7 @@ checksum = "121c2a6cda46980bb0fcd1647ffaf6cd3fc79a013de288782836f6df9c48780e"
 [[package]]
 name = "tower-serve"
 version = "0.1.0"
-source = "git+https://github.com/tokio-rs/axum#6627d33b94464b7393b243dc6ed6d928e4a2e4e7"
+source = "git+https://github.com/tokio-rs/axum#de3d9b5265bcf389a9e3a2763fec1b3768c56bc1"
 dependencies = [
  "axum-core",
  "futures-core",
