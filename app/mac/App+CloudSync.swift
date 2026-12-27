@@ -1,52 +1,13 @@
 import Cocoa
 import Foundation
-import Security
-
-enum CloudSyncTokenStore {
-    static let service = "com.crosspet.cloudsync"
-    static let account = "github-gist-token"
-
-    static func read() -> String? {
-        let query: [String: Any] = [
-            kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: service,
-            kSecAttrAccount as String: account,
-            kSecReturnData as String: true,
-            kSecMatchLimit as String: kSecMatchLimitOne,
-        ]
-        var item: CFTypeRef?
-        let status = SecItemCopyMatching(query as CFDictionary, &item)
-        guard status == errSecSuccess, let data = item as? Data,
-              let text = String(data: data, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines),
-              !text.isEmpty else { return nil }
-        return text
-    }
-
-    static func write(_ token: String) {
-        let trimmed = token.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard let data = trimmed.data(using: .utf8), !data.isEmpty else { return }
-        clear()
-        let attrs: [String: Any] = [
-            kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: service,
-            kSecAttrAccount as String: account,
-            kSecValueData as String: data,
-            kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlock,
-        ]
-        SecItemAdd(attrs as CFDictionary, nil)
-    }
-
-    static func clear() {
-        let query: [String: Any] = [
-            kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: service,
-            kSecAttrAccount as String: account,
-        ]
-        SecItemDelete(query as CFDictionary)
-    }
-}
 
 final class CloudSyncRuntime {
+    // 只存在进程内。读不到或失效时等用户点「立即同步」，避免每次自动保存都弹钥匙串。
+    enum Token {
+        case unread, cached(String), paused
+    }
+    var token: Token = .unread
+    var generation = 0
     var state: [String: Any]?
     var running = false
     var dirty = false
@@ -57,6 +18,11 @@ final class CloudSyncRuntime {
     var pendingGistId: String?
     var debounceTimer: Timer?
     var periodicTimer: Timer?
+    let session: URLSession
+
+    init(session: URLSession = URLSession(configuration: .ephemeral)) {
+        self.session = session
+    }
 }
 
 extension App {
@@ -96,9 +62,9 @@ extension App {
     }
 
     var cloudSyncConnected: Bool {
-        let st = loadCloudSyncState()
-        let gid = (st["gistId"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-        return CloudSyncTokenStore.read() != nil && !gid.isEmpty
+        // 设置刷新和每分钟的小本子存档都会走这里，只看本机有没有绑定 Gist。
+        let gid = loadCloudSyncState()["gistId"] as? String ?? ""
+        return !gid.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
     var cloudSyncSettingsOn: Bool {
@@ -136,6 +102,7 @@ extension App {
     func markCloudSyncDirty() {
         guard cloudSyncConnected else { return }
         cloudSync.dirty = true
+        if case .paused = cloudSync.token { return }
         cloudSync.debounceTimer?.invalidate()
         cloudSync.debounceTimer = Timer.scheduledTimer(withTimeInterval: 30, repeats: false) { [weak self] _ in
             guard let self, self.cloudSync.dirty, self.cloudSyncConnected else { return }
@@ -146,12 +113,14 @@ extension App {
     func handleCloudSyncCommand(_ cmd: String, msg: [String: Any]) {
         switch cmd {
         case "cloudSyncConnect":
+            guard !cloudSync.running else { return }
             let tok = (msg["token"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
             let gid = (msg["gistId"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
             if let ss = msg["syncSettings"] as? Bool {
                 var st = loadCloudSyncState(); st["syncSettings"] = ss; cloudSync.state = st; saveCloudSyncState()
             }
             guard !tok.isEmpty else { cloudSync.error = "请先输入 GitHub Token"; pushSettings(); return }
+            cloudSync.preview = nil
             cloudSync.pendingToken = tok
             cloudSync.pendingGistId = gid.isEmpty ? nil : gid
             runCloudSync(previewOnly: true, force: true, overrideToken: tok, overrideGistId: cloudSync.pendingGistId)
@@ -159,10 +128,8 @@ extension App {
             if let ss = msg["syncSettings"] as? Bool {
                 var st = loadCloudSyncState(); st["syncSettings"] = ss; cloudSync.state = st; saveCloudSyncState()
             }
-            let tok = cloudSync.pendingToken ?? CloudSyncTokenStore.read() ?? ""
-            let gid = cloudSync.pendingGistId ?? (loadCloudSyncState()["gistId"] as? String)
-            guard !tok.isEmpty else { cloudSync.error = "请先输入 GitHub Token"; pushSettings(); return }
-            runCloudSync(previewOnly: false, force: true, overrideToken: tok, overrideGistId: gid, persistConnection: true)
+            guard cloudSync.preview != nil, let tok = cloudSync.pendingToken else { return }
+            runCloudSync(previewOnly: false, force: true, overrideToken: tok, overrideGistId: cloudSync.pendingGistId, persistConnection: true)
         case "cloudSyncCancelPreview":
             cloudSync.preview = nil; cloudSync.pendingToken = nil; cloudSync.pendingGistId = nil
             cloudSync.error = nil; cloudSync.message = nil
@@ -170,6 +137,11 @@ extension App {
         case "cloudSyncNow":
             runCloudSync(previewOnly: false, force: true)
         case "cloudSyncDisconnect":
+            // 旧请求可能在断开之后才收到 401，不能让它再读钥匙串或写回连接。
+            cloudSync.generation &+= 1
+            cloudSync.running = false
+            cloudSync.debounceTimer?.invalidate()
+            cloudSync.token = .unread
             CloudSyncTokenStore.clear()
             var st = loadCloudSyncState()
             st.removeValue(forKey: "gistId"); st.removeValue(forKey: "etag")
@@ -218,12 +190,15 @@ extension App {
             req.setValue("application/json", forHTTPHeaderField: "Content-Type")
             req.httpBody = try? JSONSerialization.data(withJSONObject: body)
         }
-        URLSession.shared.dataTask(with: req) { data, resp, err in
-            if let err { completion(0, nil, nil, err.localizedDescription); return }
-            let http = resp as? HTTPURLResponse
-            let code = http?.statusCode ?? 0
-            let nextEtag = http?.value(forHTTPHeaderField: "ETag")
-            completion(code, nextEtag, data, (200..<300).contains(code) || code == 304 ? nil : "HTTP \(code)")
+        cloudSync.session.dataTask(with: req) { data, resp, err in
+            // 和定时器、设置命令在同一队列更新 Token，断开和重试不会交叉写入。
+            DispatchQueue.main.async {
+                if let err { completion(0, nil, nil, err.localizedDescription); return }
+                let http = resp as? HTTPURLResponse
+                let code = http?.statusCode ?? 0
+                let nextEtag = http?.value(forHTTPHeaderField: "ETag")
+                completion(code, nextEtag, data, (200..<300).contains(code) || code == 304 ? nil : "HTTP \(code)")
+            }
         }.resume()
     }
 
@@ -248,36 +223,85 @@ extension App {
     }
 
     func runCloudSync(previewOnly: Bool, force: Bool, overrideToken: String? = nil, overrideGistId: String? = nil,
-                      persistConnection: Bool = false, isRetry: Bool = false) {
-        if cloudSync.running && !isRetry { return }
-        guard let token = overrideToken ?? CloudSyncTokenStore.read(), !token.isEmpty else { return }
+                      persistConnection: Bool = false) {
+        guard !cloudSync.running, overrideToken != nil || cloudSyncConnected else { return }
+        if !force, case .paused = cloudSync.token { return }
+        cloudSync.running = true; cloudSync.error = nil; cloudSync.message = nil
+        pushSettings()
+        if let overrideToken {
+            // 连接预览和确认只能使用用户刚输入的 Token。
+            syncGist(token: overrideToken, canRefresh: false, previewOnly: previewOnly, force: force,
+                     overrideGistId: overrideGistId, persistConnection: persistConnection)
+        } else if case .cached(let token) = cloudSync.token {
+            syncGist(token: token, canRefresh: true, force: force)
+        } else {
+            syncWithKeychainToken(force: force)
+        }
+    }
+
+    private func pauseCloudSync(missingToken: Bool) {
+        cloudSync.token = .paused
+        cloudSync.running = false
+        cloudSync.error = missingToken
+            ? "无法读取钥匙串中的 GitHub Token，请点「立即同步」重试或断开后重新连接"
+            : "GitHub Token 已失效，请更新后点「立即同步」或断开后重新连接"
+        pushSettings()
+    }
+
+    // SecItemCopyMatching 可能等待用户授权。整个等待期间 running 保持为 true，避免重入。
+    private func syncWithKeychainToken(force: Bool, replacing rejected: String? = nil, isRetry: Bool = false) {
+        let generation = cloudSync.generation
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            let stored = CloudSyncTokenStore.read()
+            DispatchQueue.main.async { [weak self] in
+                guard let self, self.cloudSync.generation == generation else { return }
+                guard let stored, stored != rejected else {
+                    self.pauseCloudSync(missingToken: stored == nil)
+                    return
+                }
+                self.cloudSync.token = .cached(stored)
+                self.syncGist(token: stored, canRefresh: false, force: force, isRetry: isRetry)
+            }
+        }
+    }
+
+    private func syncGist(token: String, canRefresh: Bool, previewOnly: Bool = false, force: Bool,
+                          overrideGistId: String? = nil, persistConnection: Bool = false, isRetry: Bool = false) {
+        let generation = cloudSync.generation
         let initialState = loadCloudSyncState()
         let deviceId = initialState["deviceId"] as? String ?? "mac"
         let cursorSnapshot = initialState["cursor"] ?? NSNull()
         let gistId = overrideGistId ?? (initialState["gistId"] as? String)
         let etag = initialState["etag"] as? String
-        cloudSync.running = true; cloudSync.error = nil; cloudSync.message = nil
-        pushSettings()
 
         let finish: (String?, String?) -> Void = { [weak self] err, msg in
-            DispatchQueue.main.async {
-                guard let self else { return }
-                self.cloudSync.running = false
-                if let err { self.cloudSync.error = err }
-                if let msg { self.cloudSync.message = msg }
-                self.pushSettings()
+            guard let self, self.cloudSync.generation == generation else { return }
+            self.cloudSync.running = false
+            if let err { self.cloudSync.error = err }
+            if let msg { self.cloudSync.message = msg }
+            self.pushSettings()
+        }
+
+        // 403 也可能是限流或权限不足。只有缓存的 Token 收到 401 才重读一次，
+        // 拿到不同的凭据后重新拉取 Gist，避免直接重放之前的写请求。
+        func handleUnauthorized(_ code: Int) -> Bool {
+            guard code == 401, !previewOnly, !persistConnection else { return false }
+            if canRefresh {
+                cloudSync.token = .paused
+                syncWithKeychainToken(force: true, replacing: token, isRetry: isRetry)
+            } else {
+                pauseCloudSync(missingToken: false)
             }
+            return true
         }
 
         let proceedWithGist: (String?, String?, Bool, [String: Any]?) -> Void = { [weak self] gid, nextEtag, notModified, remote in
-            guard let self else { return }
+            guard let self, self.cloudSync.generation == generation else { return }
             if notModified && !self.cloudSync.dirty {
-                DispatchQueue.main.async {
-                    var cur = self.loadCloudSyncState()
-                    cur["lastSyncAt"] = Int64(Date().timeIntervalSince1970 * 1000)
-                    self.cloudSync.state = cur; self.saveCloudSyncState()
-                    finish(nil, "已是最新")
-                }
+                var cur = self.loadCloudSyncState()
+                cur["lastSyncAt"] = Int64(Date().timeIntervalSince1970 * 1000)
+                self.cloudSync.state = cur; self.saveCloudSyncState()
+                finish(nil, "已是最新")
                 return
             }
             let localObj: [String: Any] = [
@@ -300,16 +324,15 @@ extension App {
                 "nowMs": Int64(Date().timeIntervalSince1970 * 1000),
             ]
             self.evalCloudSyncJSON("computeCloudSync(\(Self.json(argsObj)))") { resultJSON in
+                guard self.cloudSync.generation == generation else { return }
                 guard let resultJSON, let data = resultJSON.data(using: .utf8),
                       let res = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else {
                     finish("桌宠页面尚未就绪，请稍后再试", nil); return
                 }
                 if previewOnly {
-                    DispatchQueue.main.async {
-                        self.cloudSync.pendingGistId = gid
-                        self.cloudSync.preview = res["preview"] as? [String: Any]
-                        finish(nil, gid != nil ? "已找到云端存档，请核对合并摘要" : "将创建新的私有 Gist 并上传本地存档")
-                    }
+                    self.cloudSync.pendingGistId = gid
+                    self.cloudSync.preview = res["preview"] as? [String: Any]
+                    finish(nil, gid != nil ? "已找到云端存档，请核对合并摘要" : "将创建新的私有 Gist 并上传本地存档")
                     return
                 }
                 self.savePreSyncBackup()
@@ -320,8 +343,10 @@ extension App {
 
                 let applyLocal: (String?, String?) -> Void = { finalId, finalEtag in
                     DispatchQueue.main.async {
+                        guard self.cloudSync.generation == generation else { return }
                         if persistConnection {
                             CloudSyncTokenStore.write(token)
+                            self.cloudSync.token = .cached(token)
                             self.cloudSync.pendingToken = nil; self.cloudSync.pendingGistId = nil; self.cloudSync.preview = nil
                         }
                         if let merged = res["mergedLocal"] as? [String: Any] {
@@ -359,8 +384,10 @@ extension App {
                     let body: [String: Any] = ["files": gistFiles]
                     let url = URL(string: "https://api.github.com/gists/\(gid!.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? gid!)")!
                     self.gistRequest(method: "PATCH", url: url, token: token, body: body) { code, et, _, err in
+                        guard self.cloudSync.generation == generation, !handleUnauthorized(code) else { return }
                         if (code == 409 || code == 412) && !isRetry {
-                            self.runCloudSync(previewOnly: false, force: true, overrideToken: token, overrideGistId: gid, persistConnection: persistConnection, isRetry: true)
+                            self.syncGist(token: token, canRefresh: canRefresh, previewOnly: false, force: true,
+                                          overrideGistId: gid, persistConnection: persistConnection, isRetry: true)
                             return
                         }
                         guard err == nil, (200..<300).contains(code) else { finish("上传 Gist 失败：\(err ?? "HTTP \(code)")", nil); return }
@@ -375,6 +402,7 @@ extension App {
         let fetchById: (String) -> Void = { gid in
             let url = URL(string: "https://api.github.com/gists/\(gid.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? gid)")!
             self.gistRequest(method: "GET", url: url, token: token, etag: (force || previewOnly) ? nil : etag) { code, nextEtag, data, err in
+                guard self.cloudSync.generation == generation, !handleUnauthorized(code) else { return }
                 if code == 304 { proceedWithGist(gid, nextEtag ?? etag, true, nil); return }
                 guard err == nil, let data, let gistObj = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else {
                     finish("读取 Gist 失败：\(err ?? "HTTP \(code)")", nil); return
@@ -386,18 +414,24 @@ extension App {
                     return (name, u)
                 }
                 var overrides: [String: String] = [:]
+                var unauthorized = false
                 let group = DispatchGroup()
-                let lock = NSLock()
                 for (name, rawUrl) in truncated {
                     group.enter()
                     self.gistRequest(method: "GET", url: rawUrl, token: token) { rc, _, rdata, _ in
+                        if rc == 401 { unauthorized = true }
                         if (200..<300).contains(rc), let rdata, let text = String(data: rdata, encoding: .utf8) {
-                            lock.lock(); overrides[name] = text; lock.unlock()
+                            overrides[name] = text
                         }
                         group.leave()
                     }
                 }
                 group.notify(queue: .main) {
+                    guard self.cloudSync.generation == generation else { return }
+                    if unauthorized {
+                        if !handleUnauthorized(401) { finish("读取 Gist 失败：HTTP 401", nil) }
+                        return
+                    }
                     self.evalCloudSyncJSON("JSON.stringify(CloudSync.parseRemoteGist(\(Self.json(gistObj)), \(Self.json(overrides))))") { parsedJSON in
                         let parsed = parsedJSON?.data(using: .utf8).flatMap { (try? JSONSerialization.jsonObject(with: $0)) as? [String: Any] }
                         proceedWithGist(gid, nextEtag, false, parsed)
@@ -410,10 +444,12 @@ extension App {
             fetchById(gid)
         } else {
             gistRequest(method: "GET", url: URL(string: "https://api.github.com/gists?per_page=100")!, token: token) { code, _, data, err in
+                guard self.cloudSync.generation == generation else { return }
                 guard err == nil, let data, let list = (try? JSONSerialization.jsonObject(with: data)) as? [[String: Any]] else {
                     finish("读取 Gist 列表失败：\(err ?? "HTTP \(code)")", nil); return
                 }
                 self.evalCloudSyncJSON("JSON.stringify(CloudSync.findSyncGist(\(Self.json(list))))") { foundJSON in
+                    guard self.cloudSync.generation == generation else { return }
                     let found = foundJSON?.data(using: .utf8).flatMap { (try? JSONSerialization.jsonObject(with: $0)) as? [String: Any] }
                     if let fid = found?["id"] as? String, !fid.isEmpty { fetchById(fid) }
                     else { proceedWithGist(nil, nil, false, nil) }

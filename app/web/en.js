@@ -894,6 +894,8 @@ globalThis.EN =
 "确认合并并同步": "Confirm merge & sync",
 "合并前会自动备份本地存档到 backups 目录": "Local saves are backed up to backups/ before merging",
 "请先输入 GitHub Token": "Enter a GitHub Token first",
+"无法读取钥匙串中的 GitHub Token，请点「立即同步」重试或断开后重新连接": "Couldn’t read the GitHub token from Keychain. Click “Sync now” to retry, or disconnect and reconnect.",
+"GitHub Token 已失效，请更新后点「立即同步」或断开后重新连接": "GitHub rejected the token. Update it and click “Sync now”, or disconnect and reconnect.",
 "上一张": "Previous card",
 "下一张": "Next card",
 "缩小": "Zoom out",

@@ -1308,6 +1308,7 @@ function renderCloudSync(cs) {
   $('cloudSyncSetup').classList.toggle('hidden', connected)
   $('cloudSyncConnected').classList.toggle('hidden', !connected)
   if (connected) {
+    $('cloudSyncToken').value = ''   // 确认连接后清掉输入框，断开时不再带出旧凭据
     const shortId = cs.gistId ? String(cs.gistId).slice(0, 8) : ''
     const last = cs.lastSyncAt ? new Date(cs.lastSyncAt).toLocaleString() : '尚未同步'
     $('cloudSyncStateLabel').textContent = cs.syncing ? '正在同步…' : '已连接'
