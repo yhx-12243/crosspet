@@ -86,18 +86,64 @@
 
   function parseRemoteGist(gist, rawOverrides = {}) {
     if (!gist || !isObj(gist.files)) return null
+    const missingTruncated = []
+    const corruptFiles = []
     const read = name => {
-      if (isObj(rawOverrides) && Object.hasOwn(rawOverrides, name)) return parseJson(rawOverrides[name])
+      if (isObj(rawOverrides) && Object.hasOwn(rawOverrides, name)) {
+        const text = rawOverrides[name]
+        const parsed = parseJson(text)
+        if (parsed === null && typeof text === 'string' && text.trim()) corruptFiles.push(name)
+        return parsed
+      }
       const f = own(gist.files, name)
-      return f && typeof f.content === 'string' ? parseJson(f.content) : null
+      if (!f) return null
+      if (f.truncated === true) {
+        missingTruncated.push(name)
+        return null
+      }
+      if (typeof f.content === 'string') {
+        const parsed = parseJson(f.content)
+        if (parsed === null && f.content.trim()) corruptFiles.push(name)
+        return parsed
+      }
+      return null
     }
-    return {
+    const out = {
       meta: read(GIST_FILES.meta),
       notebook: read(GIST_FILES.notebook),
       cards: read(GIST_FILES.cards),
       friendship: read(GIST_FILES.friendship),
       settings: read(GIST_FILES.settings),
     }
+    if (missingTruncated.length) out._missingTruncated = missingTruncated
+    if (corruptFiles.length) out._corruptFiles = corruptFiles
+    return out
+  }
+
+  function hasBaseOtherData(baseRemote) {
+    if (!isObj(baseRemote)) return false
+    const nb = baseRemote.notebook
+    if (isObj(nb)) {
+      if (isObj(nb.chars) && Object.keys(nb.chars).length > 0) return true
+      if (isObj(nb.pairs) && Object.keys(nb.pairs).length > 0) return true
+      if (num(nb.rewardsWorkMs) > 0) return true
+    }
+    const cd = baseRemote.cards
+    if (isObj(cd)) {
+      if (int0(cd.packs?.got) > 0 || int0(cd.packs?.used) > 0) return true
+      if (int0(cd.dust?.got) > 0 || int0(cd.dust?.used) > 0) return true
+      if (isObj(cd.petPacks) && Object.keys(cd.petPacks).length > 0) return true
+      if (isObj(cd.sets) && Object.keys(cd.sets).length > 0) return true
+      if (int0(cd.bonus?.all) > 0) return true
+      if (isObj(cd.bonus?.pets) && Object.keys(cd.bonus.pets).length > 0) return true
+    }
+    const fr = baseRemote.friendship
+    if (isObj(fr)) {
+      for (const r of Object.values(fr)) {
+        if (num(r?.points) > 0) return true
+      }
+    }
+    return false
   }
 
   function filterSyncSettings(settings) {
@@ -340,12 +386,17 @@
     return { v: SCHEMA_VERSION, devices, shared: isObj(raw.shared) ? raw.shared : {} }
   }
 
-  function mergeNotebook(localRaw, remoteRaw, baseOtherRaw, deviceId, nowMs) {
+  function mergeNotebook(localRaw, remoteRaw, baseOtherRaw, deviceId, nowMs, hasPrevCursor = false) {
     const local = isObj(localRaw) ? localRaw : (Notebook ? Notebook.empty(nowMs) : { v: 1, installedAt: 0, liveSince: nowMs, backfilled: false, chars: {} })
     const remote = cleanRemoteNotebook(remoteRaw)
     const remoteDevices = remote ? { ...remote.devices } : {}
     const remoteShared = remote ? remote.shared : {}
     const baseOther = cleanNoteBucket(baseOtherRaw)
+    if (!hasPrevCursor && !baseOtherRaw && remote && Object.hasOwn(remote.devices, deviceId)) {
+      for (const [id, b] of Object.entries(remote.devices)) {
+        if (id !== deviceId) addNoteBucket(baseOther, b)
+      }
+    }
 
     const myBucket = noteBucketFromDelta(own(remoteDevices, deviceId), local, baseOther)
     const nextDevices = { ...remoteDevices, [deviceId]: myBucket }
@@ -566,12 +617,17 @@
     return { v: SCHEMA_VERSION, devices, shared: isObj(raw.shared) ? raw.shared : {} }
   }
 
-  function mergeCards(localRaw, remoteRaw, baseOtherRaw, deviceId) {
+  function mergeCards(localRaw, remoteRaw, baseOtherRaw, deviceId, hasPrevCursor = false) {
     const local = (CardsStore ? CardsStore.merge(localRaw, null) : localRaw) || (CardsStore ? CardsStore.empty() : { v: 1, packs: { got: 0, used: 0 }, petPacks: {}, dust: { got: 0, used: 0 }, gift: 0, bonus: { all: 0, pets: {} }, claims: { day: null, n: 0, last: 0 }, sets: {} })
     const remote = cleanRemoteCards(remoteRaw)
     const remoteDevices = remote ? { ...remote.devices } : {}
     const remoteShared = remote ? remote.shared : {}
     const baseOther = cleanCardsBucket(baseOtherRaw)
+    if (!hasPrevCursor && !baseOtherRaw && remote && Object.hasOwn(remote.devices, deviceId)) {
+      for (const [id, b] of Object.entries(remote.devices)) {
+        if (id !== deviceId) addCardsBucket(baseOther, b)
+      }
+    }
 
     const myBucket = cardsBucketFromDelta(own(remoteDevices, deviceId), local, baseOther)
     const nextDevices = { ...remoteDevices, [deviceId]: myBucket }
@@ -639,12 +695,21 @@
     return out
   }
 
-  function mergeFriendship(localRaw, remoteRaw, baseOtherRaw, deviceId) {
+  function mergeFriendship(localRaw, remoteRaw, baseOtherRaw, deviceId, hasPrevCursor = false) {
     const local = isObj(localRaw) ? localRaw : {}
     const remote = cleanRemoteFriend(remoteRaw)
     const remoteDevices = remote ? { ...remote.devices } : {}
     const remoteShared = remote ? remote.shared : {}
     const baseOther = cleanFriendBucket(baseOtherRaw)
+    if (!hasPrevCursor && !baseOtherRaw && remote && Object.hasOwn(remote.devices, deviceId)) {
+      for (const [id, b] of Object.entries(remote.devices)) {
+        if (id === deviceId) continue
+        for (const [pk, r] of Object.entries(b)) {
+          const cur = baseOther[pk]?.points || 0
+          baseOther[pk] = { points: cur + num(r.points) }
+        }
+      }
+    }
 
     const prevMy = cleanFriendBucket(own(remoteDevices, deviceId))
     const myBucket = {}
@@ -795,13 +860,23 @@
 
   // ---- 主入口 ----
 
-  function computeSync({ local = {}, remote = null, cursor = null, device = {}, syncSettings = false, nowMs = Date.now() }) {
+  function computeSync({ local = {}, remote = null, cursor = null, device = {}, syncSettings = false, expectRemote = false, nowMs = Date.now() }) {
+    if (expectRemote && (!isObj(remote) || !isObj(remote.meta))) {
+      return { error: '云端存档读取不完整，已中止同步以防覆盖其他设备数据', code: 'incomplete_remote' }
+    }
+    if (isObj(remote) && ((Array.isArray(remote._missingTruncated) && remote._missingTruncated.length) || (Array.isArray(remote._corruptFiles) && remote._corruptFiles.length))) {
+      return { error: '云端存档部分文件读取失败或损坏，已中止同步以防数据丢失', code: 'corrupt_remote' }
+    }
+    if (!isObj(remote) && hasBaseOtherData(cursor?.baseRemote)) {
+      return { error: '未读取到云端存档，已中止同步以防覆盖其他设备数据', code: 'missing_remote' }
+    }
     const deviceId = safeKey(device.id) ? device.id : 'default'
     const baseRemote = isObj(cursor?.baseRemote) ? cursor.baseRemote : {}
+    const hasPrevCursor = num(cursor?.lastSyncAt) > 0
 
-    const nb = mergeNotebook(local.notebook, remote?.notebook, baseRemote.notebook, deviceId, nowMs)
-    const cd = mergeCards(local.cards, remote?.cards, baseRemote.cards, deviceId)
-    const fr = mergeFriendship(local.friendship, remote?.friendship, baseRemote.friendship, deviceId)
+    const nb = mergeNotebook(local.notebook, remote?.notebook, baseRemote.notebook, deviceId, nowMs, hasPrevCursor)
+    const cd = mergeCards(local.cards, remote?.cards, baseRemote.cards, deviceId, hasPrevCursor)
+    const fr = mergeFriendship(local.friendship, remote?.friendship, baseRemote.friendship, deviceId, hasPrevCursor)
 
     let mergedSettings = filterSyncSettings(local.settings)
     let nextRemoteSettings = remote?.settings || null

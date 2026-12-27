@@ -11,6 +11,7 @@ final class CloudSyncRuntime {
     var state: [String: Any]?
     var running = false
     var dirty = false
+    var localVersion = 0
     var error: String?
     var message: String?
     var preview: [String: Any]?
@@ -100,6 +101,7 @@ extension App {
     }
 
     func markCloudSyncDirty() {
+        cloudSync.localVersion += 1
         guard cloudSyncConnected else { return }
         cloudSync.dirty = true
         if case .paused = cloudSync.token { return }
@@ -295,15 +297,13 @@ extension App {
             return true
         }
 
-        let proceedWithGist: (String?, String?, Bool, [String: Any]?) -> Void = { [weak self] gid, nextEtag, notModified, remote in
+        let proceedWithGist: (String?, String?, [String: Any]?) -> Void = { [weak self] gid, nextEtag, remote in
             guard let self, self.cloudSync.generation == generation else { return }
-            if notModified && !self.cloudSync.dirty {
-                var cur = self.loadCloudSyncState()
-                cur["lastSyncAt"] = Int64(Date().timeIntervalSince1970 * 1000)
-                self.cloudSync.state = cur; self.saveCloudSyncState()
-                finish(nil, "已是最新")
+            if let gid, !gid.isEmpty, remote == nil {
+                finish("未读取到云端存档，已中止同步以防覆盖其他设备数据", nil)
                 return
             }
+            let startLocalVersion = self.cloudSync.localVersion
             let localObj: [String: Any] = [
                 "notebook": self.readJSONDict(self.notebookFile) ?? NSNull(),
                 "cards": self.readJSONDict(self.cardsFile) ?? NSNull(),
@@ -315,12 +315,14 @@ extension App {
                 "name": Host.current().localizedName ?? "Mac",
                 "platform": "mac",
             ]
+            let expectRemote = (gid != nil && !gid!.isEmpty)
             let argsObj: [String: Any] = [
                 "local": localObj,
                 "remote": remote ?? NSNull(),
                 "cursor": cursorSnapshot,
                 "device": deviceObj,
                 "syncSettings": self.cloudSyncSettingsOn,
+                "expectRemote": expectRemote,
                 "nowMs": Int64(Date().timeIntervalSince1970 * 1000),
             ]
             self.evalCloudSyncJSON("computeCloudSync(\(Self.json(argsObj)))") { resultJSON in
@@ -328,6 +330,9 @@ extension App {
                 guard let resultJSON, let data = resultJSON.data(using: .utf8),
                       let res = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else {
                     finish("桌宠页面尚未就绪，请稍后再试", nil); return
+                }
+                if let errMsg = res["error"] as? String, !errMsg.isEmpty {
+                    finish(errMsg, nil); return
                 }
                 if previewOnly {
                     self.cloudSync.pendingGistId = gid
@@ -348,6 +353,20 @@ extension App {
                             CloudSyncTokenStore.write(token)
                             self.cloudSync.token = .cached(token)
                             self.cloudSync.pendingToken = nil; self.cloudSync.pendingGistId = nil; self.cloudSync.preview = nil
+                        }
+                        if self.cloudSync.localVersion != startLocalVersion {
+                            var cur = self.loadCloudSyncState()
+                            if let finalId, !finalId.isEmpty { cur["gistId"] = finalId }
+                            if let finalEtag, !finalEtag.isEmpty { cur["etag"] = finalEtag }
+                            self.cloudSync.state = cur; self.saveCloudSyncState()
+                            self.cloudSync.dirty = true
+                            if !isRetry {
+                                self.syncGist(token: token, canRefresh: canRefresh, previewOnly: false, force: true,
+                                              overrideGistId: finalId, persistConnection: false, isRetry: true)
+                            } else {
+                                finish(nil, "本地有新变化，稍后将自动再次同步")
+                            }
+                            return
                         }
                         if let merged = res["mergedLocal"] as? [String: Any] {
                             if let nb = merged["notebook"] as? [String: Any] { self.saveNotebookFile(nb) }
@@ -399,11 +418,26 @@ extension App {
             }
         }
 
+        let skipEtag = force || previewOnly || cloudSync.dirty
         let fetchById: (String) -> Void = { gid in
             let url = URL(string: "https://api.github.com/gists/\(gid.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? gid)")!
-            self.gistRequest(method: "GET", url: url, token: token, etag: (force || previewOnly) ? nil : etag) { code, nextEtag, data, err in
+            self.gistRequest(method: "GET", url: url, token: token, etag: skipEtag ? nil : etag) { code, nextEtag, data, err in
                 guard self.cloudSync.generation == generation, !handleUnauthorized(code) else { return }
-                if code == 304 { proceedWithGist(gid, nextEtag ?? etag, true, nil); return }
+                if code == 304 {
+                    if !self.cloudSync.dirty {
+                        var cur = self.loadCloudSyncState()
+                        if let nextEtag, !nextEtag.isEmpty { cur["etag"] = nextEtag }
+                        cur["lastSyncAt"] = Int64(Date().timeIntervalSince1970 * 1000)
+                        self.cloudSync.state = cur; self.saveCloudSyncState()
+                        finish(nil, "已是最新")
+                    } else if !isRetry {
+                        self.syncGist(token: token, canRefresh: canRefresh, previewOnly: false, force: true,
+                                      overrideGistId: gid, persistConnection: persistConnection, isRetry: true)
+                    } else {
+                        finish("云端状态未更新，请稍后重试", nil)
+                    }
+                    return
+                }
                 guard err == nil, let data, let gistObj = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else {
                     finish("读取 Gist 失败：\(err ?? "HTTP \(code)")", nil); return
                 }
@@ -415,26 +449,33 @@ extension App {
                 }
                 var overrides: [String: String] = [:]
                 var unauthorized = false
+                var failedRaw: String?
                 let group = DispatchGroup()
                 for (name, rawUrl) in truncated {
                     group.enter()
-                    self.gistRequest(method: "GET", url: rawUrl, token: token) { rc, _, rdata, _ in
+                    self.gistRequest(method: "GET", url: rawUrl, token: token) { rc, _, rdata, rerr in
                         if rc == 401 { unauthorized = true }
                         if (200..<300).contains(rc), let rdata, let text = String(data: rdata, encoding: .utf8) {
                             overrides[name] = text
+                        } else {
+                            if failedRaw == nil { failedRaw = "\(name)（\(rerr ?? "HTTP \(rc)")）" }
                         }
                         group.leave()
                     }
                 }
                 group.notify(queue: .main) {
                     guard self.cloudSync.generation == generation else { return }
-                    if unauthorized {
-                        if !handleUnauthorized(401) { finish("读取 Gist 失败：HTTP 401", nil) }
+                    if unauthorized, handleUnauthorized(401) { return }
+                    if let failedRaw {
+                        finish("读取云端分片失败：\(failedRaw)", nil)
                         return
                     }
                     self.evalCloudSyncJSON("JSON.stringify(CloudSync.parseRemoteGist(\(Self.json(gistObj)), \(Self.json(overrides))))") { parsedJSON in
-                        let parsed = parsedJSON?.data(using: .utf8).flatMap { (try? JSONSerialization.jsonObject(with: $0)) as? [String: Any] }
-                        proceedWithGist(gid, nextEtag, false, parsed)
+                        guard let parsed = parsedJSON?.data(using: .utf8).flatMap({ (try? JSONSerialization.jsonObject(with: $0)) as? [String: Any] }) else {
+                            finish("解析云端存档失败，已中止同步以防覆盖其他设备数据", nil)
+                            return
+                        }
+                        proceedWithGist(gid, nextEtag, parsed)
                     }
                 }
             }
@@ -452,7 +493,7 @@ extension App {
                     guard self.cloudSync.generation == generation else { return }
                     let found = foundJSON?.data(using: .utf8).flatMap { (try? JSONSerialization.jsonObject(with: $0)) as? [String: Any] }
                     if let fid = found?["id"] as? String, !fid.isEmpty { fetchById(fid) }
-                    else { proceedWithGist(nil, nil, false, nil) }
+                    else { proceedWithGist(nil, nil, nil) }
                 }
             }
         }

@@ -252,3 +252,103 @@ test('preview summarize reports local, remote, and merged counts accurately', ()
   assert.equal(mac1.preview.merged.dust, 650) // 200 got + 500 gift - 50 used
   assert.equal(mac1.preview.merged.friendPairs, 2)
 })
+
+test('304/missing remote, incomplete meta, missing truncated, or corrupt JSON never wipes other devices', () => {
+  const devA = { id: 'dev-a', name: 'DevA', platform: 'mac' }
+  const devB = { id: 'dev-b', name: 'DevB', platform: 'mac' }
+  const localA = {
+    notebook: { v: 1, installedAt: 100, liveSince: 100, backfilled: true, chars: { claude: { rounds: 357, minutes: 2000, pats: 143, pokes: 7 } } },
+    cards: { v: 1, packs: { got: 10, used: 2 }, petPacks: {}, dust: { got: 100, used: 0 }, gift: 500, bonus: { all: 0, pets: {} }, claims: { day: null, n: 0, last: 0 }, sets: { s1: { owned: { 'c-a': 2 } } } },
+    friendship: { 'claude+gpt': { points: 30, day: '2026-12-25', today: 2, lastCowork: 1000 } },
+    settings: {},
+  }
+  const localB = {
+    notebook: { v: 1, installedAt: 200, liveSince: 200, backfilled: true, chars: { claude: { rounds: 226, minutes: 1524, pats: 127, pokes: 9 } } },
+    cards: { v: 1, packs: { got: 6, used: 1 }, petPacks: {}, dust: { got: 80, used: 0 }, gift: 500, bonus: { all: 0, pets: {} }, claims: { day: null, n: 0, last: 0 }, sets: { s1: { owned: { 'c-b': 1 } } } },
+    friendship: { 'claude+gpt': { points: 20, day: '2026-12-25', today: 1, lastCowork: 2000 } },
+    settings: {},
+  }
+
+  // A pushes 357, B merges 357 + 226 = 583
+  const syncA = CS.computeSync({ local: localA, remote: null, cursor: null, device: devA, nowMs: 1000 })
+  const remoteAfterA = remoteFromFiles(syncA.nextRemoteFiles)
+  const syncB = CS.computeSync({ local: localB, remote: remoteAfterA, cursor: null, device: devB, nowMs: 2000 })
+  assert.equal(syncB.mergedLocal.notebook.chars.claude.rounds, 583)
+  const remoteAfterB = remoteFromFiles(syncB.nextRemoteFiles)
+
+  // Local B advances +5 rounds (588) while dirty
+  const dirtyB = structuredClone(syncB.mergedLocal)
+  dirtyB.notebook.chars.claude.rounds += 5
+
+  // Guard 1: expectRemote=true + remote=null (simulates 304 bug)
+  const blockedExpect = CS.computeSync({ local: dirtyB, remote: null, cursor: syncB.nextCursor, device: devB, expectRemote: true, nowMs: 3000 })
+  assert.equal(blockedExpect.code, 'incomplete_remote')
+  assert.equal(blockedExpect.nextRemoteFiles, undefined)
+
+  // Guard 2: even without expectRemote, non-empty cursor.baseRemote + remote=null blocks
+  const blockedCursor = CS.computeSync({ local: dirtyB, remote: null, cursor: syncB.nextCursor, device: devB, expectRemote: false, nowMs: 3000 })
+  assert.equal(blockedCursor.code, 'missing_remote')
+  assert.equal(blockedCursor.nextRemoteFiles, undefined)
+
+  // Guard 3: remote missing meta
+  const blockedNoMeta = CS.computeSync({ local: dirtyB, remote: { ...remoteAfterB, meta: null }, cursor: syncB.nextCursor, device: devB, expectRemote: true, nowMs: 3000 })
+  assert.equal(blockedNoMeta.code, 'incomplete_remote')
+
+  // Guard 4: truncated file missing override
+  const truncGist = {
+    public: false,
+    files: {
+      [CS.GIST_FILES.meta]: { content: syncB.nextRemoteFiles[CS.GIST_FILES.meta] },
+      [CS.GIST_FILES.notebook]: { truncated: true, raw_url: 'https://raw/nb.json', content: '{}' },
+      [CS.GIST_FILES.cards]: { content: syncB.nextRemoteFiles[CS.GIST_FILES.cards] },
+      [CS.GIST_FILES.friendship]: { content: syncB.nextRemoteFiles[CS.GIST_FILES.friendship] },
+    },
+  }
+  const parsedTrunc = CS.parseRemoteGist(truncGist, {})
+  assert.deepEqual(parsedTrunc._missingTruncated, [CS.GIST_FILES.notebook])
+  const blockedTrunc = CS.computeSync({ local: dirtyB, remote: parsedTrunc, cursor: syncB.nextCursor, device: devB, expectRemote: true, nowMs: 3000 })
+  assert.equal(blockedTrunc.code, 'corrupt_remote')
+
+  // Guard 5: corrupt JSON file
+  const corruptGist = {
+    public: false,
+    files: {
+      [CS.GIST_FILES.meta]: { content: syncB.nextRemoteFiles[CS.GIST_FILES.meta] },
+      [CS.GIST_FILES.notebook]: { content: '{broken-json' },
+      [CS.GIST_FILES.cards]: { content: syncB.nextRemoteFiles[CS.GIST_FILES.cards] },
+      [CS.GIST_FILES.friendship]: { content: syncB.nextRemoteFiles[CS.GIST_FILES.friendship] },
+    },
+  }
+  const parsedCorrupt = CS.parseRemoteGist(corruptGist)
+  assert.deepEqual(parsedCorrupt._corruptFiles, [CS.GIST_FILES.notebook])
+  const blockedCorrupt = CS.computeSync({ local: dirtyB, remote: parsedCorrupt, cursor: syncB.nextCursor, device: devB, expectRemote: true, nowMs: 3000 })
+  assert.equal(blockedCorrupt.code, 'corrupt_remote')
+
+  // Guard 6: with full remote, dirty B merges cleanly to 588 and preserves A's 357
+  const okSync = CS.computeSync({ local: dirtyB, remote: remoteAfterB, cursor: syncB.nextCursor, device: devB, expectRemote: true, nowMs: 3000 })
+  assert.equal(okSync.error, undefined)
+  assert.equal(okSync.mergedLocal.notebook.chars.claude.rounds, 588)
+  const nextNb = JSON.parse(okSync.nextRemoteFiles[CS.GIST_FILES.notebook])
+  assert.equal(nextNb.devices['dev-a'].chars.claude.rounds, 357)
+  assert.equal(nextNb.devices['dev-b'].chars.claude.rounds, 231)
+})
+
+test('disconnect and reconnect with same deviceId does not double other devices progress', () => {
+  const s1 = CS.computeSync({ local: makeWinLocal(), remote: null, cursor: null, device: WIN, nowMs: 1000 })
+  let remote = remoteFromFiles(s1.nextRemoteFiles)
+  const s2 = CS.computeSync({ local: makeMacLocal(), remote, cursor: null, device: MAC, nowMs: 2000 })
+  remote = remoteFromFiles(s2.nextRemoteFiles)
+
+  // Mac disconnects (cursor cleared, deviceId preserved) and plays offline (+4 rounds, +1 pack, +5 points)
+  const offlineMac = structuredClone(s2.mergedLocal)
+  offlineMac.notebook.chars.gpt.rounds += 4
+  offlineMac.cards.packs.got += 1
+  offlineMac.friendship['claude+gpt'].points += 5
+
+  // Reconnect to same Gist with cursor = null
+  const reconn = CS.computeSync({ local: offlineMac, remote, cursor: null, device: MAC, expectRemote: true, nowMs: 3000 })
+  assert.equal(reconn.error, undefined)
+  assert.equal(reconn.mergedLocal.notebook.chars.gpt.rounds, 17 + 4)
+  assert.equal(reconn.mergedLocal.cards.packs.got, 9 + 1)
+  assert.equal(reconn.mergedLocal.friendship['claude+gpt'].points, 65 + 5)
+})
