@@ -838,5 +838,15 @@
     "H:困了别悬半空睡，会冷|M:抱你斗篷边睡就暖啦喵": "H:Don't nap midair, you'll get cold.|M:I'll snuggle your cloak edge!",
     "H:账本里这页给你留白画画|M:哇！那我画两只小猫！": "H:Left a blank page for your doodles.|M:Ooh! I'll draw two kitties!",
     "H:你闹归闹，倒很细心|M:哼哼，夸我我飘更高喵！|H:莫撞到顶啦。": "H:Playful, yet surprisingly thoughtful.|M:Praise makes me float higher!|H:Mind the ceiling."
+  },
+  "穿「圣诞领航员」：睡着时被用户摸醒（每句 45）": {
+    "呼噜…再摸两下就起飞 :3": "Purr... two more pets, then takeoff :3",
+    "刚醒也不迷路！要看星图吗喵？": "Barely awake, never lost! Star chart, nya?",
+    "呀！吓一跳，雪球里下大雪啦！": "Eep! Made me jump, now my globe's snowing!"
+  },
+  "穿「贺岁冬装（社区创作）」：睡着时被用户摸醒（每句 45）": {
+    "手好凉…来斗篷里暖暖吧 :3": "Cold hands... warm up in my cloak :3",
+    "吵醒我啦，罚你倒杯热茶喵！": "You woke me! You owe me hot tea, nya!",
+    "趴背包上正梦到鲷鱼烧呢喵…": "Was dreaming of taiyaki on my backpack..."
   }
 }

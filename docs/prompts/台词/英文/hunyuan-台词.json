@@ -458,5 +458,10 @@
     "翻回第一条，字迹还这般清晰。": "First note is still crisp.",
     "相识良久，每一笔都值得珍藏。": "Every line kept with care.",
     "今日记下一笔，往后慢慢同行。": "Logged today. Walking on."
+  },
+  "wake：睡着时被用户摸醒（每句 45）": {
+    "嗯？发簪摸歪了，容我理理。": "Hm? You nudged my hairpin. Let me fix it.",
+    "摸醒我了……可是要记一笔？": "You patted me awake... a ledger entry?",
+    "手好轻……莫急，我这就醒。": "A gentle touch... No rush. I'm waking up."
   }
 }

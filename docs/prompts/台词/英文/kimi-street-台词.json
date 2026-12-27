@@ -536,5 +536,10 @@
     "I:口罩戴久了，耳朵有点勒|H:慢些歇歇，先摘下来吧。|I:……听你一次。": "I:Mask straps pinch after a while.|H:Take a slow rest. Slip it off.|I:...I'll listen this once.",
     "I:你的红围巾借我拍张照？|H:莫急，理整齐了给你披。": "I:Borrow your red scarf for a pic?|H:No rush, let me tidy it first.",
     "I:哎呀暖乎乎的好舒服！|H:（抿嘴笑）还是爱笑啊。|I:咳，围巾太软的锅！": "I:Oh wow, so warm and cozy!|H:*smiles softly* Still love to smile.|I:*ahem*, blame the soft scarf!"
+  },
+  "wake：睡着时被用户摸醒（每句 45）": {
+    "哇是你！（拉口罩）早醒了。": "Oh, it's you! *masks up* I was already up.",
+    "别碰帽兜……行吧，就一下。": "Hands off the hood... Fine, just once.",
+    "没哼歌！咳，是耳机漏音了。": "Wasn't humming! *ahem* My earbuds leaked."
   }
 }
