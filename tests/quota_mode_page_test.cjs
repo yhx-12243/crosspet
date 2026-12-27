@@ -82,6 +82,7 @@ const cases = [
     e.run(`setQuota('claude', { lines: ['余额 ¥10.00', '$4.97'], low: false })`)
     const l = lines(e)
     assert(JSON.stringify(l) === JSON.stringify(['余额 ¥10.00', '$4.97']), `lines: ${JSON.stringify(l)}`)
+  }],
   // ---- 底栏高度预算（62）：假 DOM 没有排版，底栏多高由测试说了算 ----
   // WebKit 在某些大小（0.75、0.96……）把正好 62 的底栏报成 63：不能因此退回文字
   ['bars_survive_height_rounding', async () => {
