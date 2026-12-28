@@ -82,7 +82,7 @@ checksum = "1505bd5d3d116872e7271a6d4e16d81d0c8570876c8de68093a09ac269d8aac0"
 [[package]]
 name = "axum"
 version = "0.8.9"
-source = "git+https://github.com/tokio-rs/axum#de3d9b5265bcf389a9e3a2763fec1b3768c56bc1"
+source = "git+https://github.com/tokio-rs/axum#3c0aff4607290cf7b9b5a6165ead1b2bb991322b"
 dependencies = [
  "axum-core",
  "bytes",
@@ -115,7 +115,7 @@ dependencies = [
 [[package]]
 name = "axum-core"
 version = "0.5.6"
-source = "git+https://github.com/tokio-rs/axum#de3d9b5265bcf389a9e3a2763fec1b3768c56bc1"
+source = "git+https://github.com/tokio-rs/axum#3c0aff4607290cf7b9b5a6165ead1b2bb991322b"
 dependencies = [
  "bytes",
  "futures-core",
@@ -214,7 +214,7 @@ dependencies = [
 
 [[package]]
 name = "crosspet-relay"
-version = "1.4.6+1"
+version = "1.4.6+2"
 dependencies = [
  "axum",
  "bytes",
@@ -1013,9 +1013,9 @@ checksum = "7da8b5736845d9f2fcb837ea5d9e2628564b3b043a70948a3f0b778838c5fb4f"
 
 [[package]]
 name = "syn"
-version = "3.0.11"
+version = "3.0.12"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "5a94fe7f87ab77057b1672484e386eb8645b0b9b59db4ee8caca9ee41997aef2"
+checksum = "b72eeaa69e2cd64084ba427a92c2838858189ee7942021345e2e5cedf20f3ae5"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -1030,22 +1030,23 @@ checksum = "38e2e59f9899319b8392d162b49e5c1aa92bea310f46378de43eba6e47f5aebb"
 
 [[package]]
 name = "thiserror"
-version = "2.0.24"
+version = "2.0.27"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c21300cb2a837045128c2d4c73955e9e85128ad08d789c1b41c24ee1b116d8d6"
+checksum = "ea02127266918ef4da7ab8c4599b7fbd21e7bc6627fc2454b9834b3a17cfb7c6"
 dependencies = [
  "thiserror-impl",
 ]
 
 [[package]]
 name = "thiserror-impl"
-version = "2.0.24"
+version = "2.0.27"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a34eeede7ab47a68da2c8682932c532f95f05d48040854615b1abea0beb3f2a1"
+checksum = "8affb847cf9e2042115052c2c7103652ebffd3a83225849e2434b0266e7a0e1f"
 dependencies = [
  "proc-macro2",
  "quote",
  "syn",
+ "unicode-ident",
 ]
 
 [[package]]
@@ -1132,7 +1133,7 @@ checksum = "121c2a6cda46980bb0fcd1647ffaf6cd3fc79a013de288782836f6df9c48780e"
 [[package]]
 name = "tower-serve"
 version = "0.1.0"
-source = "git+https://github.com/tokio-rs/axum#de3d9b5265bcf389a9e3a2763fec1b3768c56bc1"
+source = "git+https://github.com/tokio-rs/axum#3c0aff4607290cf7b9b5a6165ead1b2bb991322b"
 dependencies = [
  "axum-core",
  "futures-core",
