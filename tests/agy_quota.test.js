@@ -3,7 +3,7 @@ const test = require('node:test')
 const assert = require('node:assert/strict')
 const { view } = require('../app/web/agy-quota.js')
 
-const now = 1_800_000_000
+const now = new Date(2027, 0, 15, 16).getTime() / 1000  // 固定在本地下午，往前两小时也在同一天
 const sample = (over = {}) => ({
   bars: [
     { label: 'Gemini 5小时', left: 0.89, reset: now + 3600, group: 'Gemini', ...over.five },
@@ -118,4 +118,25 @@ test('stale_past_reset_counts_full', () => {
 test('live_has_no_note', () => assert.equal(view(sample(), 'week', now).note, undefined))
 test('unread_says_so_in_both_modes', () => {
   for (const mode of ['week', 'cg']) assert.deepEqual(view({ unread: true }, mode, now), { text: '暂时读不到额度', low: false })
+})
+
+// 桌宠重启后先交上次存下的：可能是前几天的，只写时刻会看错
+test('stale_from_another_day_shows_date', () => {
+  const at = now - 2 * 86400
+  assert.equal(view({ ...sample(), source: 'stale', at }, 'week', now).note, `${md(at)} 的数据`)
+})
+test('stale_cg_past_reset_rebuilds_items', () => {
+  const q = { ...sample({ five: { left: 0.05, reset: now - 60 } }), text: 'Gemini 5小时 剩余 5% · 15:35 重置 ｜ Claude/GPT 5小时 剩余 100%', low: true, source: 'stale', at: now - 7200 }
+  const v = view(q, 'cg', now)
+  assert.deepEqual(v.items, [
+    { label: 'Gemini 本周', pct: 95, time: md(now + 3 * 86400) },
+    { label: 'Claude/GPT 本周', pct: 100, tail: `· ${hm(q.at)} 的数据`, tailAlt: `(${hm(q.at)})` },
+  ])
+  assert.equal(v.low, false)
+  assert.equal(v.bars[0].left, 1)
+})
+test('stale_cg_weekly_low_still_wins', () => {
+  const v = view({ ...sample({ five: { left: 0.5, reset: now - 60 }, week: { left: 0.02 } }), source: 'stale', at: now - 60 }, 'cg', now)
+  assert.deepEqual(v.items[0], { label: 'Gemini 本周', pct: 2, time: md(now + 3 * 86400) })
+  assert.equal(v.low, true)
 })

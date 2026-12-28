@@ -1209,7 +1209,7 @@ index dc3fec46..b09ef82f 100644
      }
  }
 diff --git a/axum/src/routing/path_router.rs b/axum/src/routing/path_router.rs
-index 3709527b..b9240a0f 100644
+index 64d64ec7..2024b893 100644
 --- a/axum/src/routing/path_router.rs
 +++ b/axum/src/routing/path_router.rs
 @@ -340,9 +340,9 @@ where

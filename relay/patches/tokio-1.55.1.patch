@@ -51,7 +51,7 @@ index 46c08ed..44e71f1 100644
      }
  }
 diff --git a/src/io/blocking.rs b/src/io/blocking.rs
-index 70b80ba..cbada65 100644
+index d0a511c..cbada65 100644
 --- a/src/io/blocking.rs
 +++ b/src/io/blocking.rs
 @@ -102,7 +102,7 @@ where
@@ -108,7 +108,7 @@ index 70b80ba..cbada65 100644
                          };
                          self.state = State::Busy(rx);
  
-@@ -400,9 +400,7 @@ cfg_fs! {
+@@ -400,9 +400,8 @@ cfg_fs! {
      }
  }
  
@@ -116,9 +116,10 @@ index 70b80ba..cbada65 100644
 -    io::Error::other(crate::util::error::RUNTIME_SHUTTING_DOWN_ERROR)
 -}
 +const GONE: io::Error = io::const_error!(io::ErrorKind::Other, crate::util::error::RUNTIME_SHUTTING_DOWN_ERROR);
- 
++
  #[cfg(all(
      test,
+     not(loom),
 diff --git a/src/io/util/buf_reader.rs b/src/io/util/buf_reader.rs
 index ec8604b..11f4ea0 100644
 --- a/src/io/util/buf_reader.rs
@@ -855,7 +856,7 @@ index 9c18e49..d91889e 100644
  
  impl Drop for Acquire<'_> {
 diff --git a/src/sync/broadcast.rs b/src/sync/broadcast.rs
-index 8a64642..fb16584 100644
+index a900988..a69ae3b 100644
 --- a/src/sync/broadcast.rs
 +++ b/src/sync/broadcast.rs
 @@ -137,6 +137,7 @@ use crate::task::coop::cooperative;
@@ -881,7 +882,7 @@ index 8a64642..fb16584 100644
  
 -struct RecvGuard<'a, T> {
 +pub struct RecvGuard<'a, T> {
-     slot: MutexGuard<'a, Slot<T>>,
+     slot: Option<MutexGuard<'a, Slot<T>>>,
  }
  
  /// Receive a value future.
@@ -890,7 +891,7 @@ index 8a64642..fb16584 100644
      /// Receiver being waited on.
      receiver: &'a mut Receiver<T>,
  
-@@ -1093,6 +1094,8 @@ impl<T> Clone for Sender<T> {
+@@ -1097,6 +1098,8 @@ impl<T> Clone for Sender<T> {
      }
  }
  
@@ -899,7 +900,7 @@ index 8a64642..fb16584 100644
  impl<T> Drop for Sender<T> {
      fn drop(&mut self) {
          if 1 == self.shared.num_tx.fetch_sub(1, AcqRel) {
-@@ -1151,6 +1154,8 @@ impl<T> Clone for WeakSender<T> {
+@@ -1155,6 +1158,8 @@ impl<T> Clone for WeakSender<T> {
      }
  }
  
@@ -908,7 +909,7 @@ index 8a64642..fb16584 100644
  impl<T> Drop for WeakSender<T> {
      fn drop(&mut self) {
          self.shared.num_weak_tx.fetch_sub(1, AcqRel);
-@@ -1253,7 +1258,7 @@ impl<T> Receiver<T> {
+@@ -1257,7 +1262,7 @@ impl<T> Receiver<T> {
      }
  
      /// Locks the next value if there is one.
@@ -917,7 +918,7 @@ index 8a64642..fb16584 100644
          &mut self,
          waiter: Option<(&UnsafeCell<Waiter>, &Waker)>,
      ) -> Result<RecvGuard<'_, T>, TryRecvError> {
-@@ -1629,7 +1634,7 @@ impl<T> Drop for Receiver<T> {
+@@ -1633,7 +1638,7 @@ impl<T> Drop for Receiver<T> {
  }
  
  impl<'a, T> Recv<'a, T> {
@@ -926,7 +927,7 @@ index 8a64642..fb16584 100644
          Recv {
              receiver,
              waiter: WaiterCell(UnsafeCell::new(Waiter {
-@@ -1652,6 +1657,10 @@ impl<'a, T> Recv<'a, T> {
+@@ -1656,6 +1661,10 @@ impl<'a, T> Recv<'a, T> {
              (me.receiver, &me.waiter.0)
          }
      }
@@ -937,12 +938,12 @@ index 8a64642..fb16584 100644
  }
  
  impl<'a, T> Future for Recv<'a, T>
-@@ -1755,6 +1764,10 @@ impl<T> fmt::Debug for Receiver<T> {
+@@ -1759,6 +1768,10 @@ impl<T> fmt::Debug for Receiver<T> {
  }
  
  impl<'a, T> RecvGuard<'a, T> {
 +    pub fn value(&self) -> Option<&T> {
-+        self.slot.val.as_ref()
++        self.slot.as_ref().unwrap().val.as_ref()
 +    }
 +
      fn clone_value(&self) -> Option<T>

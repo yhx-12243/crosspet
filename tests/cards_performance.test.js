@@ -176,6 +176,20 @@ test('金包撕开前的蓄力和稀有卡翻开前的蓄力分别播放', async
   assert.deepEqual(sounds, ['rise', 'rise', 'rise'])
 })
 
+test('稀有卡演出中途出错：清掉特效、直接翻开，不把金光留在界面上', async () => {
+  const p = page()
+  p.ctx.console = { warn() {} }
+  let cleared = 0
+  p.ctx.cleared = () => cleared++
+  p.run('resetFx = cleared; revealSSR = async () => { throw new Error("试") }')
+  const slot = element()
+  slot.style.visibility = 'hidden'
+  await p.ctx.reveal(slot, { tier: 'SSR' })
+  assert.equal(cleared, 1)
+  assert.ok(slot.classList.contains('open'))
+  assert.equal(slot.style.visibility, '')
+})
+
 test('连开省略普通卡翻牌声，全部翻开用短翻牌声，单翻 SR 有闪光声', async () => {
   const p = page(), sounds = []
   p.ctx.chrome.webview.postMessage = msg => { if (msg.cardSound) sounds.push(msg.cardSound) }
@@ -373,4 +387,38 @@ test('看大图回归：放大态轻点与双击不误关暗幕，拖动超阈�
   // 真正点击暗幕空白处：正常关闭
   view.onclick({ target: bgTarget })
   assert.equal(view.classList.contains('show'), false)
+})
+
+test('看大图的镭射反光：只给 SSR 以上；停下就淡掉、不再占帧；出卡、放大、只看画都会关', () => {
+  const p = page(), frames = []
+  let now = 1000, calm = false
+  Object.assign(p.ctx, {
+    performance: { now: () => now }, matchMedia: () => ({ matches: calm }),
+    requestAnimationFrame: fn => frames.push(fn),
+  })
+  p.run('glitter = () => {}')
+  const card = () => { const f = element(), html = []; f.html = html; f.isConnected = true; f.querySelector = () => ({ insertAdjacentHTML: (_, h) => html.push(h) }); return f }
+  const run = ms => { for (const end = now + ms; now < end && frames.length;) { now += 16; frames.shift()(now) } }
+  const open = tier => { p.ctx.f = card(); p.ctx.tier = tier; p.run('addFoil(f, tier)'); return p.ctx.f }
+  const on = f => Number(f.style['--on'] || 0)
+  const move = (x, y) => p.run(`foilMove(${x}, ${y})`)
+
+  for (const t of ['N', 'R', 'SR']) { const f = open(t); move(.5, .5); assert.equal(f.html.length + frames.length, 0, t) }
+  calm = true; assert.equal(open('UR').html.length, 0, '系统设了减少动态效果就不加'); calm = false
+  for (const t of ['SSR', 'UR', 'LR']) assert.equal(open(t).html.length, 1, t)
+
+  let f = open('UR')
+  move(.2, .8); run(500)
+  assert.ok(on(f) > .9); assert.equal(f.style['--mx'], '20.00', '从鼠标进来的地方亮起')
+  run(5000)
+  assert.equal(on(f), 0); assert.equal(frames.length, 0, '淡完就不再要下一帧')
+
+  for (const off of ['foilMove(1.2, .5)', 'foilOff()', 'viewClean = true; foilMove(.5, .5)']) {
+    move(.5, .5); run(300); assert.ok(on(f) > .5, off)
+    p.run(off); run(200); assert.ok(on(f) < .6 && p.run('foil.ton') === 0, off)
+    run(5000); assert.equal(on(f), 0, off)
+    p.run('viewClean = false')
+  }
+  move(.5, .5); f.isConnected = false; run(100)
+  assert.equal(frames.length, 0, '大图关了就停')
 })
