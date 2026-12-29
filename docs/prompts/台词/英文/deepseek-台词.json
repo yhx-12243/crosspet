@@ -1187,5 +1187,10 @@
     "H:午睡抱着我的云朵枕去吧|D:那你不冷吗？": "H:Borrow my cloud pillow for your nap.|D:Won't you get chilly?",
     "H:别老催我，饭总有得吃的|D:哼，我只是怕放凉了嘛。": "H:Stop rushing me. Dinner won't run off.|D:Hmph, I just hate cold rice!",
     "H:下回把你爱吃的菜都记下|D:只要白米饭就管饱！|H:再添一碟青菜吧。": "H:I'll note your favorite dishes next.|D:Just white rice fills me up!|H:Let's add some greens too."
+  },
+  "穿「送礼小鲸」：睡着时被用户摸醒（每句 45）": {
+    "诶！我没摸鱼，在守礼物袋呢！": "Hey! Not slacking, guarding the gift bag!",
+    "摸醒我了？赔我一碗白米饭！": "Woke me up? Gotta pay me in white rice!",
+    "唔…蝴蝶结要歪啦，我醒了嘛！": "Mmm... you're gonna mess up my bow, I'm up!"
   }
 }

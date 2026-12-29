@@ -312,10 +312,10 @@ index 8423e0d8..e27f34aa 100644
      type Error = Infallible;
  
 diff --git a/axum/Cargo.toml b/axum/Cargo.toml
-index df5bbf65..4054ebe8 100644
+index c601f1d6..7cefd59b 100644
 --- a/axum/Cargo.toml
 +++ b/axum/Cargo.toml
-@@ -118,14 +118,13 @@ mime = "0.3.16"
+@@ -117,14 +117,13 @@ mime = "0.3.16"
  percent-encoding = "2.1"
  pin-project-lite = "0.2.7"
  serde_core = "1.0.221"
@@ -331,7 +331,7 @@ index df5bbf65..4054ebe8 100644
  form_urlencoded = { version = "1.1.0", optional = true }
  futures-sink = { version = "0.3", optional = true }
  hyper = { version = "1.4.0", optional = true }
-@@ -133,7 +132,7 @@ hyper-util = { version = "0.1.4", features = ["tokio", "server", "service"], opt
+@@ -132,7 +131,7 @@ hyper-util = { version = "0.1.4", features = ["tokio", "server", "service"], opt
  multer = { version = "3.0.0", optional = true }
  reqwest = { version = "0.12", optional = true, default-features = false, features = ["json", "stream", "multipart"] }
  serde_html_form = { version = "0.4.0", optional = true, default-features = false, features = ["std"] }

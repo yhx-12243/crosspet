@@ -1583,7 +1583,9 @@ function appendResetNotice(el) {
     if (!t) continue
     const line = document.createElement('div')
     line.className = 'notice'
-    line.textContent = own ? t : `${manifest?.characters?.[id]?.name || id} ${t}`
+    // 合并额度时把角色名和提醒分开，提醒仍能匹配整句翻译。
+    if (!own) line.append(`${manifest?.characters?.[id]?.name || id} `)
+    line.append(t)
     if (agg) line.style.gridColumn = '1 / -1'   // 合并显示时是表格：这一行横跨整张表，放在最下面
     el.appendChild(line)
     if (!own && footOver()) line.remove()   // 底栏放不下就不写别人的，不把人物顶上去

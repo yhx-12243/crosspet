@@ -848,5 +848,26 @@
     "手好凉…来斗篷里暖暖吧 :3": "Cold hands... warm up in my cloak :3",
     "吵醒我啦，罚你倒杯热茶喵！": "You woke me! You owe me hot tea, nya!",
     "趴背包上正梦到鲷鱼烧呢喵…": "Was dreaming of taiyaki on my backpack..."
+  },
+  "resetAnnounced：通用说法（每句 80）": {
+    "官方说了，要重置 Gemini 额度！预计 {when}。": "Official word: Gemini quota is resetting! Expected: {when}."
+  },
+  "resetRecent：通用说法（每句 80）": {
+    "{ago}官方重置过 Gemini 额度，去看看满了没～": "Gemini quota officially reset {ago}—go see if it's full!"
+  },
+  "resetRecentUnsure：通用说法（每句 80）": {
+    "{ago}好像重置过 Gemini 额度，消息还没核实，看一眼吧～": "Gemini quota may have reset {ago} (unconfirmed)—take a look!"
+  },
+  "resetCard：通用说法（每句 80）": {
+    "{ago}发的是重置卡，额度不会自己满，想用时自己去用一张。": "A reset card was issued {ago}. Quota won't auto-refill—use one when needed."
+  },
+  "resetNone：通用说法（每句 80）": {
+    "最近没动静。上次重置是 {since} 天前，平均 {avg} 天一次。": "All quiet lately. Last reset was {since} days ago; avg every {avg} days."
+  },
+  "resetNoneCard：通用说法（每句 80）": {
+    "最近没动静。上次是 {since} 天前发的重置卡，平均 {avg} 天有一次动静。": "All quiet lately. Last was a reset card {since} days ago; avg every {avg} days."
+  },
+  "resetQuiet：通用说法（每句 80）": {
+    "最近没动静。": "All quiet lately."
   }
 }

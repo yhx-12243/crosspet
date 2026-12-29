@@ -164,7 +164,7 @@
     },
   }
 
-  const api = { SITES, parse, notice, answer, toAnnounce, windowText, usableLines, fill, fmt, LINES }
+  const api = { SITES, parse, notice, answer, toAnnounce, windowText, usableLines, fill, fmt, LINES, SITE_LINES }
   root.CodexResets = api
   if (typeof module !== 'undefined') module.exports = api
 })(typeof window !== 'undefined' ? window : globalThis)

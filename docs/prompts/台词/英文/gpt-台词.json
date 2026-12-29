@@ -745,5 +745,8 @@
     "H:你极少夸人，刚刚算夸吗|G:……算。": "H:You rarely praise. Did that count?|G:...Yes.",
     "H:我摇算盘发脾气，很吓人？|G:……不。像猫挠门。": "H:Is shaking my abacus scary?|G:...No. Like a kitten scratching.",
     "H:新本子留第一页给你签名|G:（提笔写一字）……好了。|H:极工整，收好。": "H:First page of the new ledger for you.|G:*writes one stroke* ...Done.|H:So crisp. Kept safe."
+  },
+  "resetRecentUnsure：通用说法（每句 80）": {
+    "{ago}好像重置过，消息还没核实，看一眼额度吧。": "May have reset {ago} (unconfirmed)—check your quota."
   }
 }

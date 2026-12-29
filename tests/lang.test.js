@@ -98,6 +98,74 @@ test('英文：小本子里通用的批注、留言、提示和桌宠自己拼�
   assert.deepEqual(all.map(fill).filter(s => HAN.test(english(s))), [])
 })
 
+// 日文
+const dictOf = f => JSON.parse(web(f).split('\n').slice(1).join('\n'))
+test('日文：格式和占位符对得上，台词词典和界面词典不冲突', () => {
+  const JA = dictOf('ja.js'), JL = dictOf('ja-lines.js')
+  for (const [k, v] of [...Object.entries(JA), ...Object.entries(JL)]) {
+    assert.ok(typeof v === 'string' && v.trim(), k)
+    const slots = s => [...new Set([...s.matchAll(/\{(\d)#?\}/g)].map(m => m[1]))].sort().join()
+    assert.equal(slots(v), slots(k), k)
+  }
+  for (const k of Object.keys(JL)) if (k in JA) assert.equal(JA[k], JL[k], k)
+})
+test('日文：新功能从版本条目读取标题和正文，缺译时回退到英文', () => {
+  const { japanese, useJapanese } = require('../app/web/lang.js')
+  const lines = dictOf('ja-lines.js')
+  useJapanese({}, NEWS.LIST)
+  for (const v of NEWS.LIST) for (const x of v.items) {
+    if (!x.ja) continue
+    assert.equal(x.ja.length, 2, x.title)
+    for (const [i, key] of [x.title, x.text].entries()) {
+      assert.ok(x.ja[i].trim(), key)
+      assert.equal(japanese(key), x.ja[i], key)
+      assert.ok(!(key in lines), key)
+    }
+  }
+  useJapanese({}, [{ items: [{ title: '新标题', text: '新正文', en: ['Title', 'Body'] }] }])
+  assert.equal(japanese('新标题'), 'Title')
+  assert.equal(japanese('新正文'), 'Body')
+})
+test('日文：整句、句式、拆开查；没翻的显示英文，英文不受影响', t => {
+  const { japanese, useJapanese } = require('../app/web/lang.js')
+  const JA = { ...dictOf('ja-lines.js'), ...dictOf('ja.js') }, all = { ...dictOf('en-lines.js'), ...EN }
+  useEnglish(all, NEWS.LIST)
+  useJapanese({ ...all, ...JA }, NEWS.LIST)
+  for (const [a, b] of [['设置…', '設定…'], ['3 分钟前', '3 分前'], ['混元', 'Hunyuan'], ['混元：在呢', 'Hunyuan：いるよ'], ['退出 CrossPet', 'CrossPet を終了'],
+    ['5小时 剩余 50% · 10:00 重置', '5時間 残り 50% · 10:00 リセット'], ['职场正装 Qwen', 'お仕事スーツ Qwen']]) assert.equal(japanese(a), b)
+  assert.equal(english('设置…'), 'Settings…')
+  assert.equal(english('职场正装 Qwen'), 'Office Wear Qwen')
+  useJapanese({ ...all, ...JA, '还没翻成日文的一句': 'Not in Japanese yet' }, [])
+  assert.equal(japanese('还没翻成日文的一句'), 'Not in Japanese yet')
+  const miss = Object.keys(all).filter(k => !(k in JA))
+  if (miss.length) t.diagnostic(`还差 ${miss.length} 条日文（先显示英文）：${miss.slice(0, 5).join(' / ')}`)
+})
+
+test('英日文：重置提醒的套餐和核实状态、备用台词、混元聊天记录', () => {
+  const R = require('../app/web/codex-resets.js')
+  const { japanese, useJapanese } = require('../app/web/lang.js')
+  useEnglish({ ...dictOf('en-lines.js'), ...EN }, NEWS.LIST)
+  useJapanese({ ...dictOf('ja-lines.js'), ...dictOf('ja.js') }, NEWS.LIST)
+  for (const site of ['gpt', 'gemini']) for (const paid of [false, true]) for (const unsure of [false, true]) {
+    const data = R.parse({ data: { latest_reset: { id: 'test', announced_at: new Date(3600000).toISOString(),
+      scope: paid ? 'paid' : 'all', verification: unsure ? 'provisional' : 'curated' } } }, site)
+    const notice = R.notice(data, 0, 10800)
+    assert.match(english(notice), /2 h ago/)
+    assert.match(japanese(notice), /2 時間前/)
+    assert.equal(english(notice).includes('paid plans'), paid)
+    assert.equal(japanese(notice).includes('有料プラン'), paid)
+    assert.equal(english(notice).includes('unconfirmed'), unsure)
+    assert.equal(japanese(notice).includes('未確認'), unsure)
+  }
+  for (const line of [...R.LINES.resetRecentUnsure, ...Object.values(R.SITE_LINES.gemini).flat()]) {
+    const s = R.fill(line, { since: '3', avg: '4.5', when: '10:00', ago: '2 小时前' })
+    assert.doesNotMatch(english(s), HAN)
+    assert.match(japanese(s), /[ぁ-んァ-ン]/)
+  }
+  assert.equal(english('混元：在呢'), "Hunyuan: I'm here.")
+  assert.equal(japanese('混元：在呢'), 'Hunyuan：いるよ')
+})
+
 test('设置页和卡册都引共用样式 ui-base.css，设置页的颜色变量只在那里定义', () => {
   for (const f of ['settings.html', 'cards.html']) assert.match(web(f), /href="ui-base\.css"/, f)
   assert.match(web('ui-base.css'), /--accent:/)

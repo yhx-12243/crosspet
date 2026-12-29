@@ -16,6 +16,8 @@ const HAN = /[㐀-鿿]/
 const voices = () => Object.fromEntries(read(path.join(DIR, '口吻表.md')).split('\n').map(l => l.split('|').map(s => s.trim())).filter(c => /^[A-Z]$/.test(c[2] || '')).map(c => [c[1], { letter: c[2], name: c[3], voice: c[4] }]))
 const flat = v => typeof v === 'string' ? [v] : Array.isArray(v) ? v.flatMap(flat) : v && typeof v === 'object' ? Object.values(v).flatMap(flat) : []
 
+const localLines = () => Function('return ' + read(path.join(ROOT, 'app/web/index.html')).match(/const LOCAL_LINES = (\{[\s\S]*?\n\})/)[1])()
+
 // 一句只翻一次：按这个顺序，前面的角色翻过的（她们之间的对话、通用的话）后面不再出
 const moods = () => Object.fromEntries(read(path.join(DIR, '口吻表.md')).split('## 性格不一样的皮肤')[1].split('\n').map(l => l.split('|').map(s => s.trim())).filter(c => /^[a-z]+-[a-z]+$/.test(c[1] || '')).map(c => [c[1], { name: c[2], voice: c[3] }]))
 const ORDER = ['claude', 'deepseek', 'gpt', 'gemini', 'glm', 'grok', 'qwen', 'kimi', 'doubao', 'minimax', 'hunyuan', ...Object.keys(moods()), 'egg', 'common']
@@ -44,12 +46,16 @@ function common(seen) {
     for (const m of s.matchAll(/\b(?:say|farewell)\(\s*(?:`([^`]*)`|'([^']*)')/g)) said.push((m[1] ?? m[2]).replace(/\$\{[^}]*\bname\}/g, '{name}'))
     for (const m of s.matchAll(/`([^`$]*\$\{[\w.()]+\.name\}[^`$]*)`/g)) if (HAN.test(m[1])) said.push(m[1].replace(/\$\{[^}]*\bname\}/g, '{name}'))   // say(c.greeting || `${c.name} 在这儿～`) 这种
   }
+  // 主题备用批注有时已经是对话中的单句。
+  const turnsSeen = new Set([...seen].filter(s => /^[A-Z]:/.test(s)).flatMap(s => s.split('|').map(t => t.slice(2))))
   const signs = NT.IDS.map(id => NT.themeFor(id).sign).filter(Boolean)
   const groups = [
     group('桌宠自己说的几句，{name} 是她的名字', 45, said.filter(s => !/\$\{/.test(s))),
+    group('桌宠备用台词', 45, flat(localLines())),
     group('小本子：手写批注', 18, flat(NL.NOTES['*'])),
     group('小本子：落款', 28, flat(NL.SIGNS['*'])),
     group('小本子：角色没挑出落款时的默认落款（带名字的是那个角色的）', 28, signs),
+    group('小本子：主题备用批注', 28, NT.IDS.flatMap(id => NT.themeFor(id).notes).filter(s => !turnsSeen.has(s))),
     group('朋友留言：刚认识、慢慢熟了', 70, flat(NF.GREET['*'])),
     group('朋友留言：带数字', 70, flat(NF.DATA_MSG['*'])),
     group('路过别人的本子', 40, flat(NF.CAMEO['*'])),
@@ -65,7 +71,7 @@ function collect(id, seen) {
   if (M[id]) c.name = M[id].name
   for (const s in M) V[s] = { ...M[s], letter: V[s.split('-')[0]].letter }   // 皮肤用原角色的字母
   const PC = web('pair-chat'), T = web('pet-talk'), NL = web('notebook-lines'), NF = web('notebook-friends'), NE = web('notebook-events'), NB = web('notebook')
-  const local = Function('return ' + read(path.join(ROOT, 'app/web/index.html')).match(/const LOCAL_LINES = (\{[\s\S]*?\n\})/)[1])()
+  const local = localLines()
   const hint = {}
   for (const m of read(path.join(DIR, '模板/台词.md')).matchAll(/^\| (\w+) \| (.+?) \|$/gm)) hint[m[1]] = m[2].replace(/（\d 句）/, '')
   const tight = new Set(flat(web('notebook-lines').NOTES[id]))   // 气泡和手写批注用同一句时，按批注的长度算
@@ -74,7 +80,9 @@ function collect(id, seen) {
 
   const own = [group('出场', 45, [c.greeting])]
   for (const [k, v] of Object.entries({ ...local, ...c.lines })) own.push(group(hint[k] ? `${k}：${hint[k]}` : k, /^reset[A-Z]/.test(k) ? 80 : 45, v))
-  if (id === 'gpt') for (const [k, v] of Object.entries(web('codex-resets').LINES)) own.push(group(`${k}：通用说法`, 80, v))
+  const resets = web('codex-resets')
+  for (const [k, v] of Object.entries(id === 'gpt' ? resets.LINES : resets.SITE_LINES[id] || {}))
+    own.push(group(`${k}：通用说法`, 80, v))
   // 只换衣服、性格不变的皮肤跟她一起翻
   for (const d of fs.readdirSync(path.join(ROOT, 'characters'))) {
     const f = path.join(ROOT, 'characters', d, 'character.json')

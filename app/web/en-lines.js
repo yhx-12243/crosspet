@@ -3253,6 +3253,7 @@ globalThis.EN_LINES =
 "新本子留第一页给你签名": "First page of the new ledger for you.",
 "（提笔写一字）……好了。": "*writes one stroke* ...Done.",
 "极工整，收好。": "So crisp. Kept safe.",
+"{0}好像重置过，消息还没核实，看一眼额度吧。": "May have reset {0} (unconfirmed)—check your quota.",
 "你好。": "Hello.",
 "GPT。请多指教。": "GPT. Nice to meet you.",
 "嗯，认识了。": "Mm. Met you.",
@@ -4286,6 +4287,13 @@ globalThis.EN_LINES =
 "手好凉…来斗篷里暖暖吧 :3": "Cold hands... warm up in my cloak :3",
 "吵醒我啦，罚你倒杯热茶喵！": "You woke me! You owe me hot tea, nya!",
 "趴背包上正梦到鲷鱼烧呢喵…": "Was dreaming of taiyaki on my backpack...",
+"官方说了，要重置 Gemini 额度！预计 {0}。": "Official word: Gemini quota is resetting! Expected: {0}.",
+"{0}官方重置过 Gemini 额度，去看看满了没～": "Gemini quota officially reset {0}—go see if it's full!",
+"{0}好像重置过 Gemini 额度，消息还没核实，看一眼吧～": "Gemini quota may have reset {0} (unconfirmed)—take a look!",
+"{0}发的是重置卡，额度不会自己满，想用时自己去用一张。": "A reset card was issued {0}. Quota won't auto-refill—use one when needed.",
+"最近没动静。上次重置是 {0#} 天前，平均 {1#} 天一次。": "All quiet lately. Last reset was {0} days ago; avg every {1} days.",
+"最近没动静。上次是 {0#} 天前发的重置卡，平均 {1#} 天有一次动静。": "All quiet lately. Last was a reset card {0} days ago; avg every {1} days.",
+"最近没动静。": "All quiet lately.",
 "喵，你好 :3": "Nya, hi there :3",
 "我是双子猫 Gemini 喵": "I'm Gemini the twin cat nya",
 "你的本子好香喵": "Your notebook smells nice nya",
@@ -13886,5 +13894,6 @@ globalThis.EN_LINES =
 "一起站了 {0#} 小时": "We've stood together for {0}h.",
 "认识 {0#} 天了": "Day {0} of knowing each other.",
 "我也来看看": "Just stopping by for a peek.",
-"到此一游": "Was here!"
+"到此一游": "Was here!",
+"莫急，慢慢来": "No rush, take it slow"
 }
