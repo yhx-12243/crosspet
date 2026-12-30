@@ -15,7 +15,7 @@ hashbrown = { version = "0.17.2", features = ["nightly", "serde"] }
 http = "1.6.0"
 http-body-util = "0.1.5"
 hyper = { version = "1.13.1", features = ["nightly"] }
-hyper-util = "0.1.22"
+hyper-util = "0.1.23"
 include_json = "0.1.3"
 libc = "0.2"
 log = { version = "0.4.35", features = ["release_max_level_info"] }
