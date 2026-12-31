@@ -1,5 +1,5 @@
 diff --git a/src/de.rs b/src/de.rs
-index 835bb56..0b543c4 100644
+index f644255..7b5e6d5 100644
 --- a/src/de.rs
 +++ b/src/de.rs
 @@ -4,7 +4,7 @@ use crate::error::{Error, ErrorCode, Result};
@@ -66,7 +66,7 @@ index ca33e7c..1148d21 100644
              err: Box::new(ErrorImpl { code, line, column }),
          }
 diff --git a/src/lib.rs b/src/lib.rs
-index e7fb401..8ef05f3 100644
+index 2adf040..d8a60fd 100644
 --- a/src/lib.rs
 +++ b/src/lib.rs
 @@ -368,6 +368,7 @@
@@ -169,10 +169,10 @@ index 4af97fb..046bde9 100644
  
          let alternate = f.alternate();
 diff --git a/tests/test.rs b/tests/test.rs
-index 833b52e..dadb224 100644
+index 82fcb91..6ac2531 100644
 --- a/tests/test.rs
 +++ b/tests/test.rs
-@@ -2244,7 +2244,7 @@ struct FailReader(io::ErrorKind);
+@@ -2271,7 +2271,7 @@ struct FailReader(io::ErrorKind);
  
  impl io::Read for FailReader {
      fn read(&mut self, _: &mut [u8]) -> io::Result<usize> {
