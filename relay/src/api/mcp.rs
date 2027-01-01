@@ -17,10 +17,7 @@ use http::{StatusCode, request::Parts};
 use http_body_util::combinators::BoxBody;
 use include_json::include_json;
 use rmcp::{
-    handler::server::{common::FromContextPart, tool::ToolCallContext, wrapper::Parameters},
-    model::{CallToolResult, ContentBlock, JsonObject},
-    tool, tool_router,
-    transport::{
+    ServerHandler, handler::server::{common::FromContextPart, tool::{ToolCallContext, ToolRouter}, wrapper::Parameters}, model::{CallToolResult, ContentBlock, JsonObject}, tool, tool_handler, tool_router, transport::{
         StreamableHttpServerConfig, StreamableHttpService,
         streamable_http_server::{SessionManager, tower::ErrorResponse},
     },
@@ -33,27 +30,10 @@ use crate::libs::{error::serialize_err_value, never::Never, response::JkmxJsonRe
 
 #[derive(Copy)]
 #[derive_const(Clone)]
-pub struct Crosspet;
-
-impl FnOnce<()> for Crosspet {
-    type Output = io::Result<Self>;
-
-    #[inline]
-    extern "rust-call" fn call_once(self, (): ()) -> Self::Output { Ok(Self) }
-}
-
-impl FnMut<()> for Crosspet {
-    #[inline]
-    extern "rust-call" fn call_mut(&mut self, (): ()) -> Self::Output { Ok(Self) }
-}
-
-impl Fn<()> for Crosspet {
-    #[inline]
-    extern "rust-call" fn call(&self, (): ()) -> Self::Output { Ok(Self) }
-}
+pub struct Dummy {}
 
 #[allow(refining_impl_trait)]
-impl SessionManager for Crosspet {
+impl SessionManager for Dummy {
     type Error = fmt::Error;
     type Transport = Never;
 
@@ -125,6 +105,25 @@ impl SessionManager for Crosspet {
     }
 }
 
+struct Now(SystemTime);
+
+impl<S> FromContextPart<ToolCallContext<'_, S>> for Now {
+    fn from_context_part(ctx: &mut ToolCallContext<'_, S>) -> Result<Self, rmcp::ErrorData> {
+        let Some(p) = ctx.request_context.extensions.get::<Parts>() else {
+            return Err(rmcp::ErrorData::internal_error("internal error", None));
+        };
+        if let Some(&t) = p.extensions.get::<SystemTime>() {
+            Ok(Self(t))
+        } else {
+            Err(rmcp::ErrorData::internal_error("internal error", None))
+        }
+    }
+}
+
+pub struct Crosspet {
+    router: ToolRouter<Self>,
+}
+
 fn to_call_tool_result(res: Result<JkmxJsonResponse, JoinError>) -> CallToolResult {
     let res = match res {
         Ok(res) => res,
@@ -155,21 +154,6 @@ fn to_call_tool_result(res: Result<JkmxJsonResponse, JoinError>) -> CallToolResu
     ret
 }
 
-struct Now(SystemTime);
-
-impl<S> FromContextPart<ToolCallContext<'_, S>> for Now {
-    fn from_context_part(ctx: &mut ToolCallContext<'_, S>) -> Result<Self, rmcp::ErrorData> {
-        let Some(p) = ctx.request_context.extensions.get::<Parts>() else {
-            return Err(rmcp::ErrorData::internal_error("internal error", None));
-        };
-        if let Some(&t) = p.extensions.get::<SystemTime>() {
-            Ok(Self(t))
-        } else {
-            Err(rmcp::ErrorData::internal_error("internal error", None))
-        }
-    }
-}
-
 struct OutputSchemas {
     null: Arc<JsonObject>,
     model: Arc<JsonObject>,
@@ -180,7 +164,7 @@ struct OutputSchemas {
 
 static OUTPUT_SCHEMAS: OnceLock<OutputSchemas> = OnceLock::new();
 
-#[tool_router(server_handler)]
+#[tool_router]
 impl Crosspet {
     #[tool(
         description = include_str!("mcp/write.md"),
@@ -278,9 +262,35 @@ impl Crosspet {
     }
 }
 
+#[tool_handler(router = self.router)]
+impl ServerHandler for Crosspet {}
+
+pub struct CrosspetBuilder;
+
+impl FnOnce<()> for CrosspetBuilder {
+    type Output = io::Result<Crosspet>;
+
+    #[inline]
+    extern "rust-call" fn call_once(self, (): ()) -> Self::Output { self.call(()) }
+}
+
+impl FnMut<()> for CrosspetBuilder {
+    #[inline]
+    extern "rust-call" fn call_mut(&mut self, (): ()) -> Self::Output { self.call(()) }
+}
+
+impl Fn<()> for CrosspetBuilder {
+    #[inline]
+    extern "rust-call" fn call(&self, (): ()) -> Self::Output {
+        Ok(Crosspet {
+            router: Crosspet::tool_router(),
+        })
+    }
+}
+
 #[derive(Clone)]
 pub struct CrosspetService {
-    inner: Arc<StreamableHttpService<Crosspet, Crosspet>>,
+    inner: Arc<StreamableHttpService<Crosspet, Dummy>>,
 }
 
 impl UseCloned for CrosspetService {}
@@ -344,6 +354,6 @@ pub fn router() -> CrosspetService {
         .with_max_request_body_bytes(usize::MAX);
 
     CrosspetService {
-        inner: Arc::new(StreamableHttpService::new(Crosspet, Arc::new(Crosspet), config))
+        inner: Arc::new(StreamableHttpService::new(CrosspetBuilder {}, Arc::new(Dummy {}), config))
     }
 }
