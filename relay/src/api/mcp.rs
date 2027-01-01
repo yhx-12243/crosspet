@@ -315,7 +315,7 @@ impl Service<Request> for CrosspetService {
             }.map(Body::new))
         }
 
-        let this = &raw const *self.inner;
+        let this = self.inner.as_ptr();
         StreamableHttpService::handle_post(unsafe { &*this }, req).map(__convert_inner__)
     }
 }

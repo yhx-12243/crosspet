@@ -312,7 +312,7 @@ index 8423e0d8..e27f34aa 100644
      type Error = Infallible;
  
 diff --git a/axum/Cargo.toml b/axum/Cargo.toml
-index c601f1d6..7cefd59b 100644
+index b305042a..effb875d 100644
 --- a/axum/Cargo.toml
 +++ b/axum/Cargo.toml
 @@ -117,14 +117,13 @@ mime = "0.3.16"
@@ -335,8 +335,8 @@ index c601f1d6..7cefd59b 100644
  multer = { version = "3.0.0", optional = true }
  reqwest = { version = "0.12", optional = true, default-features = false, features = ["json", "stream", "multipart"] }
  serde_html_form = { version = "0.4.0", optional = true, default-features = false, features = ["std"] }
--serde_json = { version = "1.0.29", features = ["raw_value"], optional = true }
-+serde_json = { version = "1.0.29", optional = true }
+-serde_json = { version = "1.0.157", features = ["raw_value"], optional = true }
++serde_json = { version = "1.0.157", optional = true }
  serde_path_to_error = { version = "0.1.8", optional = true }
  sha1 = { version = "0.11", optional = true }
  tokio-tungstenite = { version = "0.30.0", default-features = false, optional = true }
